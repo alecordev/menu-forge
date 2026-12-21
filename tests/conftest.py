@@ -1,11 +1,13 @@
 """Shared fixtures. Every test runs with MenuForge's config/state in a temp folder."""
 
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from menuforge.config.model import Settings
+from menuforge.core import lock
 from menuforge.core.clipboard import MemoryClipboard
 from menuforge.core.context import Context, make_journal
 from menuforge.core.options import build
@@ -19,6 +21,8 @@ def isolated_home(
 ) -> Path:
     home = tmp_path_factory.mktemp("menuforge-home")
     monkeypatch.setenv("MENUFORGE_HOME", str(home))
+    # Never wait for, or hold up, a real MenuForge or a test run in parallel.
+    monkeypatch.setattr(lock, "NAMESPACE", f"MenuForge-test-{os.getpid()}")
     return home
 
 

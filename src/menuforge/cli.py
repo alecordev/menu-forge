@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from menuforge import APP_NAME, __version__
-from menuforge.errors import Cancelled, ConfigError, MenuForgeError, OptionError
+from menuforge.errors import Cancelled, CommandError, ConfigError, MenuForgeError, OptionError
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_CANCELLED = 0, 1, 2, 130
 
@@ -306,7 +306,7 @@ def _wait_for_enter() -> None:
 def _try_menu(backend: Any, config: Any) -> int:
     """Install the menu, wait, then put the registry back exactly as it was."""
     from menuforge.config.model import validate_commands
-    from menuforge.core import winapi
+    from menuforge.core import lock, winapi
     from menuforge.shell import backup, menu
 
     if not sys.stdin or not sys.stdin.isatty():
@@ -314,9 +314,11 @@ def _try_menu(backend: Any, config: Any) -> int:
         raise OptionError("shell try: needs an interactive terminal (it waits for Enter)")
     if problems := validate_commands(config):
         raise ConfigError("configuration has problems:\n  " + "\n  ".join(problems))
-    before = backup.listing()[:1]
-    menu.install(config, backend)
-    made = backup.listing()[:1]
+    trial = menu.build_plan(config)
+    with lock.settings():  # so that "made" is the backup of this install and no other
+        before = backup.listing()[:1]
+        menu.install(config, backend)
+        made = backup.listing()[:1]
     if made == before:
         _print("This menu is already installed, so there is nothing to try and nothing to undo.")
         return EXIT_OK
@@ -329,9 +331,16 @@ def _try_menu(backend: Any, config: Any) -> int:
     except (EOFError, KeyboardInterrupt):
         pass
     finally:
-        backup.restore(backend, made[0].stem)
-        winapi.notify_shell_changed()
-        _print("Trial over: the context menu is back to what it was before.")
+        with lock.settings():
+            ours = menu.in_sync(backend, trial)
+            if ours:
+                backup.restore(backend, made[0].stem)
+        if ours:
+            winapi.notify_shell_changed()
+            _print("Trial over: the context menu is back to what it was before.")
+        else:
+            _print("The menu was changed by something else during the trial, so it was left alone.")
+            _print(f"To go back to before the trial: menuforge shell restore {made[0].stem}")
     return EXIT_OK
 
 
@@ -400,7 +409,7 @@ def cmd_apps(argv: list[str]) -> int:
 
 def cmd_config(argv: list[str]) -> int:
     from menuforge.config import model
-    from menuforge.core import paths
+    from menuforge.core import lock, paths
 
     parser = argparse.ArgumentParser(prog="menuforge config", description="Manage the config file.")
     parser.add_argument(
@@ -438,21 +447,26 @@ def cmd_config(argv: list[str]) -> int:
     elif args.action == "default":
         _print(model.default_text())
     elif args.action == "init":
-        if path.exists() and not args.force:
-            raise ConfigError(f"{path} already exists (use --force to overwrite)")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path.exists():
-            import datetime as dt
-            import shutil
+        with lock.settings():
+            if path.exists() and not args.force:
+                raise ConfigError(f"{path} already exists (use --force to overwrite)")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                import datetime as dt
+                import shutil
 
-            from menuforge.core.util import unique_path
+                from menuforge.core.util import unique_path
 
-            # Twice within a second must not replace the first copy with the second.
-            kept = unique_path(path.with_name(f"{path.name}.{dt.datetime.now():%Y%m%d-%H%M%S}.bak"))
-            shutil.copy2(path, kept)
-            _print(f"Previous file kept as {kept}")
-        path.write_text(model.default_text(), "utf-8")
-        _print(f"Wrote {path}")
+                # Twice within a second must not replace the first copy with the second.
+                kept = unique_path(
+                    path.with_name(f"{path.name}.{dt.datetime.now():%Y%m%d-%H%M%S}.bak")
+                )
+                shutil.copy2(path, kept)
+                _print(f"Previous file kept as {kept}")
+            temp = path.with_name(path.name + ".partial")
+            temp.write_text(model.default_text(), "utf-8")
+            os.replace(temp, path)
+            _print(f"Wrote {path}")
     elif args.action == "edit":
         if not path.exists():
             raise ConfigError(f"{path} does not exist; run 'menuforge config init' first")
@@ -513,7 +527,7 @@ def cmd_undo(argv: list[str]) -> int:
 
 
 def cmd_uninstall(argv: list[str]) -> int:
-    from menuforge.core import paths, winapi
+    from menuforge.core import lock, paths, winapi
     from menuforge.shell import backup, removal, sendto
     from menuforge.shell.registry import WinRegistry
     from menuforge.ui.prompt import default_prompter
@@ -544,23 +558,31 @@ def cmd_uninstall(argv: list[str]) -> int:
                 raise OptionError("uninstall: pass --yes to confirm when not in a terminal")
             if not prompter.confirm("Remove all of this?"):
                 raise Cancelled
-        # Each part is all-or-nothing; a problem with one must not keep the other.
-        failed = False
-        if plan.menu_keys or plan.switches:
-            try:
-                removal.remove_registry(backend, plan)
-                winapi.notify_shell_changed()
-                _print("Removed from the registry. Undo with 'menuforge shell restore'.")
-            except MenuForgeError as exc:
-                failed = True
-                _print(f"error: {exc}", err=True)
-        if plan.shortcuts:
-            try:
-                sendto.remove(plan.shortcuts)
-                _print(f"Send To: {len(plan.shortcuts)} removed, copies in {backup.backups_dir()}")
-            except MenuForgeError as exc:
-                failed = True
-                _print(f"error: {exc}", err=True)
+        with lock.settings():
+            if removal.build_plan(backend) != plan:
+                raise CommandError(
+                    "uninstall: something changed since the list above was made; nothing was "
+                    "removed. Run it again"
+                )
+            # Each part is all-or-nothing; a problem with one must not keep the other.
+            failed = False
+            if plan.menu_keys or plan.switches:
+                try:
+                    removal.remove_registry(backend, plan)
+                    winapi.notify_shell_changed()
+                    _print("Removed from the registry. Undo with 'menuforge shell restore'.")
+                except MenuForgeError as exc:
+                    failed = True
+                    _print(f"error: {exc}", err=True)
+            if plan.shortcuts:
+                try:
+                    sendto.remove(plan.shortcuts)
+                    _print(
+                        f"Send To: {len(plan.shortcuts)} removed, copies in {backup.backups_dir()}"
+                    )
+                except MenuForgeError as exc:
+                    failed = True
+                    _print(f"error: {exc}", err=True)
         if failed:
             return EXIT_FAILED
         if plan.switches:

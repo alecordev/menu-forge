@@ -12,7 +12,7 @@ from menuforge.core.command import Command
 from menuforge.core.context import Context
 from menuforge.core.options import opt
 from menuforge.core.parallel import pmap
-from menuforge.core.util import human_size, parse_size, temp_sibling
+from menuforge.core.util import Stamp, check_unchanged, human_size, parse_size, temp_sibling
 from menuforge.core.walk import Matcher, iter_files
 
 _HEAD = 64 * 1024
@@ -73,6 +73,7 @@ class Dedupe(Command):
         minimum = parse_size(opts.min_size)
         matcher = Matcher(opts.include, opts.exclude)
         by_size: dict[int, list[str]] = defaultdict(list)
+        stamps: dict[str, Stamp] = {}  # before hashing, to notice edits made meanwhile
         seen: set[object] = set()
         for name in iter_files(ctx.selection, matcher=matcher, on_error=ctx.walk_error):
             try:
@@ -89,41 +90,54 @@ class Dedupe(Command):
             seen.add(identity)
             if st.st_size >= minimum:
                 by_size[st.st_size].append(name)
+                stamps[name] = (st.st_size, st.st_mtime_ns)
 
         groups = [paths for paths in by_size.values() if len(paths) > 1]
         groups = self._refine(ctx, groups, _head_hash)
         groups = self._refine(ctx, groups, _full_hash)
 
+        action = opts.action
+        count = sum(len(group) - 1 for group in groups)
+        if action == "delete" and count and not ctx.confirm(f"Delete {count} duplicate file(s)?"):
+            action = "report"
         wasted = 0
         result = []
         for group in sorted(groups, key=lambda g: sorted(g)[0]):
-            stats = {p: os.stat(p) for p in group}
             if opts.keep == "shortest-path":
                 ordered = sorted(group, key=lambda p: (len(p), p))
             else:
                 ordered = sorted(
-                    group, key=lambda p: (stats[p].st_mtime, p), reverse=opts.keep == "newest"
+                    group, key=lambda p: (stamps[p][1], p), reverse=opts.keep == "newest"
                 )
             keeper, extras = ordered[0], ordered[1:]
-            size = stats[keeper].st_size
+            size = stamps[keeper][0]
             wasted += size * len(extras)
             result.append({"keep": keeper, "duplicates": extras, "size": size})
             ctx.report.info("keep", keeper, human_size(size))
             for extra in extras:
-                self._handle(ctx, opts.action, Path(keeper), Path(extra))
+                self._handle(ctx, action, keeper, extra, stamps)
         ctx.report.data["groups"] = result
         ctx.report.data["wasted_bytes"] = wasted
         ctx.report.info("total", f"{len(result)} group(s)", f"{human_size(wasted)} in duplicates")
 
     @staticmethod
-    def _handle(ctx: Context, action: str, keeper: Path, extra: Path) -> None:
+    def _handle(
+        ctx: Context, action: str, keeper_name: str, extra_name: str, stamps: dict[str, Stamp]
+    ) -> None:
+        keeper, extra = Path(keeper_name), Path(extra_name)
+
+        def still_duplicates() -> None:
+            check_unchanged(keeper, stamps[keeper_name])
+            check_unchanged(extra, stamps[extra_name])
+
         if action == "report":
             ctx.report.info("duplicate", extra)
         elif action in ("delete", "recycle"):
-            ctx.fs.delete(extra, recycle=action == "recycle")
+            ctx.fs.delete(extra, recycle=action == "recycle", check=still_duplicates)
         else:
 
             def link() -> None:
+                still_duplicates()
                 temp = temp_sibling(extra)
                 os.link(keeper, temp)
                 try:

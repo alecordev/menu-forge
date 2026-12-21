@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 from menuforge.config.model import Config, MenuEntry, When
+from menuforge.core import lock
 from menuforge.core.registry import registry
 from menuforge.errors import CommandError
 from menuforge.shell import backup
@@ -55,6 +56,9 @@ def launcher_argv(config_path: Path | None = None) -> list[str]:
         windowless = python.with_name("pythonw.exe")
         argv = [
             str(windowless if windowless.is_file() else python),
+            # Without -P, "-m" imports from the current folder first, and Explorer starts
+            # us in the clicked one: a "menuforge" folder planted there would run.
+            "-P",
             "-m",
             "menuforge.shell.launcher",
         ]
@@ -219,6 +223,7 @@ def in_sync(backend: RegistryBackend, plan: list[Key]) -> bool:
     return actual == wanted
 
 
+@lock.settings()
 def uninstall(backend: RegistryBackend) -> int:
     """Remove MenuForge's keys (backed up first; see shell.backup)."""
     keys = owned_keys(backend)
@@ -230,6 +235,7 @@ def uninstall(backend: RegistryBackend) -> int:
     return len(keys)
 
 
+@lock.settings()
 def install(config: Config, backend: RegistryBackend, launcher: list[str] | None = None) -> int:
     """Replace any previous registration with the one for ``config``.
 

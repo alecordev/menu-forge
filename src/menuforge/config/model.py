@@ -16,7 +16,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from menuforge.core import paths
+from menuforge.core import lock, paths
 from menuforge.core.options import build, opt
 from menuforge.errors import ConfigError, OptionError
 
@@ -352,6 +352,7 @@ def read_disabled(source: Path | None) -> set[str]:
     return {ref.lower() for ref in listed}
 
 
+@lock.settings()
 def set_enabled(path: Path | None, wanted: list[str], enabled: bool) -> list[str]:
     """Switch entries on or off by ref. Returns the refs as the config spells them."""
     config = load(path, state=False)

@@ -16,6 +16,7 @@ changes up after it restarts.
 
 import dataclasses
 
+from menuforge.core import lock
 from menuforge.errors import CommandError
 from menuforge.shell import backup
 from menuforge.shell.menu import is_owned
@@ -122,6 +123,7 @@ def remove_switches(backend: RegistryBackend, refs: list[tuple[str, str]]) -> No
         backup.delete_if_empty(backend, key)
 
 
+@lock.settings()
 def set_enabled(backend: RegistryBackend, ref: str, enabled: bool) -> AppCommand:
     command = _find(backend, ref)
     if command.kind == "verb":

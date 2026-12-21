@@ -342,7 +342,10 @@ class TestSendTo:
         foreign = folder / "Bluetooth device.lnk"
         foreign.write_bytes(b"not ours")
         assert sendto.sync(model.parse(self.CONFIG), folder) == (1, 0)
-        assert calls[0]["argv"][0] == "powershell.exe" and "-NoProfile" in calls[0]["argv"]
+        assert (
+            calls[0]["argv"][0].lower().endswith("\\v1.0\\powershell.exe")
+            and "-NoProfile" in calls[0]["argv"]
+        )
         assert sorted(p.name for p in folder.iterdir()) == [
             "Backup_ here_.lnk",
             "Bluetooth device.lnk",

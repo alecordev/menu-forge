@@ -3,14 +3,21 @@
 import codecs
 import dataclasses
 import re
-import shutil
 from pathlib import Path
 
 from menuforge.core.command import Command
 from menuforge.core.context import Context
 from menuforge.core.options import opt
 from menuforge.core.parallel import pmap
-from menuforge.core.util import detect_encoding, parse_size, replace_file, temp_sibling
+from menuforge.core.util import (
+    check_unchanged,
+    copy_file,
+    detect_encoding,
+    parse_size,
+    replace_file,
+    stamp_of,
+    temp_sibling,
+)
 from menuforge.core.walk import Matcher, iter_files
 from menuforge.errors import OptionError
 
@@ -68,7 +75,8 @@ class FindReplace(Command):
         def one(name: str) -> int:
             path = Path(name)
             try:
-                if path.stat().st_size > limit:
+                before = stamp_of(path)
+                if before[0] > limit:
                     ctx.report.skip("skip", path, "larger than max size")
                     return 0
                 data = path.read_bytes()
@@ -105,7 +113,7 @@ class FindReplace(Command):
 
             def write() -> None:
                 if backup is not None:
-                    shutil.copy2(path, backup)
+                    copy_file(path, backup, replace=False)
                 if encoding in ("utf-16", "utf-32"):
                     # These codecs pick a byte order and emit a BOM themselves; keep
                     # the file's own byte order, and its BOM only if it had one.
@@ -122,6 +130,7 @@ class FindReplace(Command):
                 temp = temp_sibling(path)
                 try:
                     temp.write_bytes(payload)
+                    check_unchanged(path, before)  # an edit made since we read it
                     replace_file(temp, path)
                 finally:
                     temp.unlink(missing_ok=True)

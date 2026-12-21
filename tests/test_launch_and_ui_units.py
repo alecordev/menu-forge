@@ -38,9 +38,9 @@ class TestTerminal:
         assert started[1]["argv"][0] == "pwsh.exe" and started[1]["admin"] is True
 
     def test_auto_prefers_installed_shells(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(launch.shutil, "which", lambda name: name if name == "pwsh" else None)
+        monkeypatch.setattr(launch.programs, "find", lambda name: name if name == "pwsh" else None)
         assert launch.Terminal.argv("auto", "C:\\x")[0] == "pwsh.exe"
-        monkeypatch.setattr(launch.shutil, "which", lambda name: None)
+        monkeypatch.setattr(launch.programs, "find", lambda name: None)
         assert launch.Terminal.argv("auto", "C:\\x")[-1] == "/K"
 
     def test_uses_setting_when_option_is_empty(
@@ -90,9 +90,10 @@ class TestRegsvr:
         library.touch()
         run("regsvr", [library])
         run("regsvr", [library], unregister=True)
+        system = str(Path(winapi.system_folder(), "regsvr32.exe"))  # never a bare name
         assert elevated == [
-            ("regsvr32.exe", ["/s", str(library)]),
-            ("regsvr32.exe", ["/s", "/u", str(library)]),
+            (system, ["/s", str(library)]),
+            (system, ["/s", "/u", str(library)]),
         ]
 
     def test_reports_failure_when_admin(
@@ -113,8 +114,8 @@ class TestStart:
         monkeypatch.setattr(
             winapi, "run_elevated", lambda prog, args, cwd=None: elevated.append((prog, args, cwd))
         )
-        assert launch.start(["tool", "a"], cwd="C:\\w", admin=True) == 0
-        assert elevated == [("tool", ["a"], "C:\\w")]
+        assert launch.start(["C:\\t\\tool.exe", "a"], cwd="C:\\w", admin=True) == 0
+        assert elevated == [("C:\\t\\tool.exe", ["a"], "C:\\w")]
 
     def test_already_admin_starts_directly(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(winapi, "is_admin", lambda: True)

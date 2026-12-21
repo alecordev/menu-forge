@@ -287,8 +287,12 @@ class TestJournal:
         j.record("move", str(tmp_path / "a"), str(tmp_path / "b"))
         j.close()
 
-        def cross_device(src: str, dst: str) -> None:
-            raise OSError(errno.EXDEV, "different volume")
+        real = os.rename
+
+        def cross_device(src: Path, dst: Path) -> None:
+            if Path(src).name == "b":  # the temp copy is on the right volume already
+                raise OSError(errno.EXDEV, "different volume")
+            real(src, dst)
 
         monkeypatch.setattr(os, "rename", cross_device)
         _, done, problems = journal.undo_last(store)

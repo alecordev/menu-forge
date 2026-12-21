@@ -2,12 +2,11 @@
 
 import dataclasses
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from menuforge.core import winapi
+from menuforge.core import programs, winapi
 from menuforge.core.command import Accepts, Command
 from menuforge.core.context import Context
 from menuforge.core.options import opt
@@ -36,11 +35,12 @@ def start(
     flags: int = 0,
 ) -> int:
     """Start a program. Returns its exit code when waiting, else 0."""
+    # Never leave the search to Windows: it would look in the clicked folder first.
+    # This also applies PATHEXT, so "code" finds code.cmd.
+    argv = [programs.require(argv[0]), *argv[1:]]
     if admin and not winapi.is_admin():
         winapi.run_elevated(argv[0], argv[1:], cwd)
         return 0
-    # CreateProcess does not apply PATHEXT, so "code" would not find code.cmd.
-    argv = [shutil.which(argv[0]) or argv[0], *argv[1:]]
     try:
         process = subprocess.Popen(argv, cwd=cwd, creationflags=flags)
     except OSError as exc:
@@ -67,7 +67,7 @@ class Terminal(Command):
     @staticmethod
     def argv(shell: str, folder: str) -> list[str]:
         if shell == "auto":
-            shell = next((s for s in ("wt", "pwsh", "powershell") if shutil.which(s)), "cmd")
+            shell = next((s for s in ("wt", "pwsh", "powershell") if programs.find(s)), "cmd")
         if shell == "wt":
             return ["wt.exe", "-d", folder]
         if shell in ("pwsh", "powershell"):
@@ -123,7 +123,7 @@ def python_program() -> str:
     (where sys.executable is MenuForge itself)."""
     if not getattr(sys, "frozen", False):
         return sys.executable.replace("pythonw.exe", "python.exe")
-    found = shutil.which("py") or shutil.which("python")
+    found = programs.find("py") or programs.find("python")
     if not found:
         raise CommandError("run-args: no Python found on PATH to run a .py file")
     return found
@@ -170,10 +170,7 @@ class Regsvr(Command):
             argv = ["regsvr32.exe", "/s", *(["/u"] if opts.unregister else []), str(library)]
 
             def register(argv: list[str] = argv) -> None:
-                if not winapi.is_admin():
-                    winapi.run_elevated(argv[0], argv[1:])
-                    return
-                code = start(argv, wait=True)
+                code = start(argv, admin=True, wait=True)
                 if code:
                     raise OSError(f"regsvr32 failed with exit code {code}")
 

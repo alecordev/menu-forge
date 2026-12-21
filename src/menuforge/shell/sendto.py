@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 
 from menuforge.config.model import Config
-from menuforge.core import paths
+from menuforge.core import lock, paths, programs
 from menuforge.errors import CommandError
 from menuforge.shell import backup
 from menuforge.shell.menu import launcher_argv
@@ -92,7 +92,7 @@ def _write_shortcuts(specs: list[dict[str, str]]) -> None:
     if not specs:
         return
     result = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", _SCRIPT],
+        [programs.require("powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", _SCRIPT],
         env={**os.environ, "MENUFORGE_SENDTO": json.dumps(specs)},
         capture_output=True,
         text=True,
@@ -126,6 +126,7 @@ def _roll_back(copies: dict[str, Path], created: list[str]) -> list[str]:
     return problems
 
 
+@lock.settings()
 def sync(config: Config, folder: Path | None = None) -> tuple[int, int]:
     """Create/update shortcuts for config.sendto. Returns (written, removed).
 
@@ -165,6 +166,7 @@ def own_shortcuts(folder: Path | None = None) -> list[str]:
     return [str(path) for path in sorted(folder.glob("*.lnk")) if _is_ours(str(path))]
 
 
+@lock.settings()
 def remove(shortcuts: list[str]) -> None:
     """Remove shortcuts from ``own_shortcuts``; copied first, put back on failure."""
     _change([], shortcuts)

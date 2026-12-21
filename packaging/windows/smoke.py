@@ -5,8 +5,9 @@ Usage:  python smoke.py path\\to\\menuforge.exe [--extras]
 --extras also checks image conversion and encryption (builds without -Lean).
 
 Everything happens inside a temporary folder that is also MENUFORGE_HOME, so the
-build under test never sees the real configuration, registry or user files.
-`shell plan` only prints; nothing is installed.
+build under test never sees the real configuration or user files. `shell plan` only
+prints. `uninstall --dry-run` reads the real per-user registry and Send To folder, which
+proves the registry code works in the built program; nothing is written or removed.
 """
 
 import json
@@ -83,7 +84,13 @@ def main() -> int:
         assert sums["summary"], sums
         run("rename", "a.txt", "--rules", "prefix:x_", "--dry-run")
         run("find-replace", "folder", "--find", "beta", "--dry-run")
+        run("sync", "folder", "--to", "copy")
+        assert (work / "copy" / "b.txt").read_bytes() == b"beta\n"
+        run("config", "disable", "shred")  # takes the settings lock
+        assert "OFF  shred" in run("config", "list")
         run("undo", "--list")
+        planned = run("uninstall", "--dry-run")
+        assert "Would remove" in planned or "Nothing to remove" in planned, planned
         if extras:
             (work / "pic.png").write_bytes(tiny_png())
             run("convert-image", "pic.png", "--format", "jpg")

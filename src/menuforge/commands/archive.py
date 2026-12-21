@@ -28,7 +28,7 @@ from menuforge.core.util import (
     common_parent,
     is_within,
     relative_to,
-    replace_file,
+    rename_new,
     temp_sibling,
 )
 from menuforge.core.walk import scan
@@ -110,7 +110,7 @@ def write_zip(ctx: Context, target: Path, items: list[Path], level: int) -> None
                     arcname = relative_to(entry.path, item.parent)
                     _named(entry.path, partial(archive.write, entry.path, arcname))
             unreadable.check()
-        replace_file(temp, target)
+        ctx.fs.place(temp, target)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -133,7 +133,7 @@ def write_gzip(ctx: Context, source: Path, target: Path, level: int) -> None:
             while chunk := src.read(_CHUNK):
                 ctx.check_cancel()
                 packed.write(chunk)
-        replace_file(temp, target)
+        ctx.fs.place(temp, target)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -150,7 +150,7 @@ def write_tar_gz(ctx: Context, folder: Path, target: Path, level: int) -> None:
                 arcname = relative_to(entry.path, folder.parent)
                 _named(entry.path, partial(archive.add, entry.path, arcname, recursive=False))
             unreadable.check()
-        replace_file(temp, target)
+        ctx.fs.place(temp, target)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -340,9 +340,9 @@ def extract_tree(ctx: Context, archive: Path, dest: Path, kind: str, name: str) 
             and inner.is_dir()
             and not inner.is_symlink()
         ):
-            os.rename(inner, dest)
+            rename_new(inner, dest)
         else:
-            os.rename(temp, dest)
+            rename_new(temp, dest)
     finally:
         if temp.exists():
             shutil.rmtree(temp, ignore_errors=True)
@@ -359,7 +359,7 @@ def extract_single(ctx: Context, archive: Path, dest: Path, kind: str, name: str
                     dst.write(chunk)
         except _BAD_ARCHIVE as exc:
             raise OSError(f"cannot extract: {exc}") from None
-        os.rename(temp, dest)  # never replaces: the name was reserved as free
+        rename_new(temp, dest)
     finally:
         temp.unlink(missing_ok=True)
 

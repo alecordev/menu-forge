@@ -52,7 +52,7 @@ if (-not $Lean) { $uv += @('--extra', 'all') }
 & uv @uv pyinstaller (Join-Path $here 'menuforge.spec') `
     --noconfirm --clean `
     --distpath (Join-Path $here 'dist') `
-    --workpath (Join-Path $here 'build')
+    --workpath (Join-Path $here $(if ($OneFile) { 'build\onefile' } else { 'build\folder' }))
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
 
 $exe = if ($OneFile) { Join-Path $here 'dist\menuforge.exe' } else { Join-Path $here 'dist\menuforge\menuforge.exe' }
@@ -63,6 +63,8 @@ if (-not $SkipSmokeTest) {
     if ($LASTEXITCODE -ne 0) { throw 'The built program failed the smoke test.' }
 }
 
-$target = if ($OneFile) { Join-Path $here 'dist' } else { Join-Path $here 'dist\menuforge' }
-$size = (Get-ChildItem $target -Recurse -File | Measure-Object Length -Sum).Sum
-'{0}: {1:N1} MB' -f $target, ($size / 1MB)
+# Name the two programs: dist\ may hold a folder build as well, and -Recurse on a
+# file path would also find the programs of the same name inside it.
+$files = if ($OneFile) { Get-Item $exe, (Join-Path $here 'dist\menuforgew.exe') } else { Get-ChildItem (Join-Path $here 'dist\menuforge') -Recurse -File }
+$size = ($files | Measure-Object Length -Sum).Sum
+'{0}: {1} file(s), {2:N1} MB' -f (Split-Path $exe), @($files).Count, ($size / 1MB)

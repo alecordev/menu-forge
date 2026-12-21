@@ -259,7 +259,7 @@ MenuForge writes to exactly these places, all per-user, none needing administrat
 | Its own files | config and state folders (see *Where things live*) | |
 
 It never writes outside `HKCU`, never deletes or edits a key that belongs to another
-program, and never changes machine-wide (`HKLM`) settings.
+program, and its own setup never changes machine-wide (`HKLM`) settings.
 
 Every one of those changes is backed up first, and can be rolled back:
 
@@ -289,6 +289,38 @@ Every one of those changes is backed up first, and can be rolled back:
 Empty parent keys created on the way to MenuForge's own (for example
 `HKCU\Software\Classes\Drive\shell`) are left in place after an uninstall or restore: they
 have no effect, and removing keys MenuForge does not own is exactly what it promises not to do.
+
+### More than one MenuForge at a time
+
+File commands run side by side; that is how Explorer uses them. These take turns:
+
+- **Settings** (`shell`, `apps`, `sendto`, `config enable|disable|init`, `uninstall`) and
+  **`undo`**: one process at a time. A second one waits up to 10 seconds, then stops with a
+  message and changes nothing.
+- **`sync`** refuses to start while another sync on this PC uses one of its folders, or a folder
+  inside or around it.
+
+The locks belong to your Windows account and vanish with the process, so a crash never leaves
+anything locked. They do not reach other PCs that work on the same network folder.
+
+### Files that change while a command runs
+
+- Copies, moves and new files are finished under a temporary name first. An interrupted run
+  leaves the old file or the new one, never half of one. It may leave a `.<letters>.mftmp`
+  file, which is safe to delete once no MenuForge command is running; `sync` ignores these.
+- A file that appears where MenuForge is about to write is not replaced; the item is reported.
+- `sync`, `find-replace` and `dedupe` leave alone a file that was edited after they read it.
+- Replacing a file keeps the access rules set on it, and needs free space for the new copy.
+
+### What cannot be undone
+
+Permanent deletion, `shred`, files replaced by `--conflict overwrite` or `sync`, `sync --mode mirror`
+deletions, and `find-replace` without `--backup`. Commands that delete in bulk ask first (`--yes`
+skips the question), and mirroring from an empty source is refused.
+
+Two commands change the whole PC, on your explicit request and with administrator rights, and
+are not covered by `uninstall` or `shell restore`: `regsvr` (reverse it with `--unregister`) and
+`delete-locked --on-reboot` (MenuForge cannot cancel a scheduled deletion).
 
 ## Other programs' menu entries
 
@@ -352,6 +384,9 @@ Plugins are ordinary Python code running with your privileges: only load ones yo
 | Portable mode | | `MENUFORGE_HOME` holds both |
 
 ## Limitations
+
+- `delete-pattern`, `delete-empty`, `delete-locked`, `dedupe --action delete` and
+  `sync --mode mirror` need `--yes` in scripts; without it they delete nothing.
 
 - Windows 11: classic context menu only (see above).
 - Explorer starts one process per selected item for registry-based entries; MenuForge merges

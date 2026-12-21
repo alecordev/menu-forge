@@ -1,7 +1,6 @@
 """Convert and resize images (requires Pillow)."""
 
 import dataclasses
-import os
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +8,7 @@ from menuforge.core.command import Command
 from menuforge.core.context import Context
 from menuforge.core.options import opt
 from menuforge.core.parallel import pmap
-from menuforge.core.util import replace_file, temp_sibling
+from menuforge.core.util import temp_sibling
 from menuforge.core.walk import Matcher, iter_files
 from menuforge.errors import CommandError, OptionError
 
@@ -104,19 +103,15 @@ class ConvertImage(Command):
             if reserved is None:
                 return
             dst = reserved
-            in_place = os.path.normcase(dst) == os.path.normcase(src)
 
             def work() -> None:
                 try:
-                    if in_place:
-                        temp = temp_sibling(src)
-                        try:
-                            convert(src, temp, fmt)
-                            replace_file(temp, src)
-                        finally:
-                            temp.unlink(missing_ok=True)
-                    else:
-                        convert(src, dst, fmt)
+                    temp = temp_sibling(dst)
+                    try:
+                        convert(src, temp, fmt)
+                        ctx.fs.place(temp, dst)
+                    finally:
+                        temp.unlink(missing_ok=True)
                 except (ValueError, SyntaxError, image_mod.DecompressionBombError) as exc:
                     raise OSError(str(exc)) from exc  # Pillow's decode errors
 

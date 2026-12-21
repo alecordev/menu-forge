@@ -94,7 +94,8 @@ class Mail(Command):
             message = build_message(ctx.selection, opts.to, opts.cc, opts.subject, opts.body)
             if out:
                 out.parent.mkdir(parents=True, exist_ok=True)
-                out.write_bytes(bytes(message))
+                with open(out, "xb") as fh:  # never replaces
+                    fh.write(bytes(message))
                 return
             fd, name = tempfile.mkstemp(prefix="menuforge-", suffix=".eml")
             with os.fdopen(fd, "wb") as fh:

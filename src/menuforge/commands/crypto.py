@@ -18,6 +18,7 @@ from typing import Any
 from menuforge.core.command import Accepts, Command
 from menuforge.core.context import Context
 from menuforge.core.options import opt
+from menuforge.core.util import temp_sibling
 from menuforge.errors import CommandError, OptionError
 
 MAGIC = b"MFENC1"
@@ -128,10 +129,10 @@ class _Crypto(Command):
                 continue
 
             def work(src: Path = src, dst: Path = dst) -> None:
-                temp = dst.with_name(dst.name + ".mftmp")
+                temp = temp_sibling(dst)
                 try:
                     self.transform(src, temp, password)
-                    os.replace(temp, dst)
+                    ctx.fs.place(temp, dst)
                 finally:
                     temp.unlink(missing_ok=True)
 

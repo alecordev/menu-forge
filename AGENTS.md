@@ -60,6 +60,8 @@ src/menuforge/
     command.py           Command base class, Accepts
     context.py           Context, Report, FileOps (ctx.fs): the only way to mutate the file system
     registry.py          lazy command registry + plugin loading
+    lock.py              locks between processes (named mutexes): settings, undo, sync folders
+    programs.py          finds programs without looking in the current folder
     walk.py              os.scandir traversal, Matcher (glob include/exclude)
     parallel.py          pmap(): bounded, lazy thread-pool map
     journal.py           undo journal
@@ -115,6 +117,12 @@ violates one is a bug even if tests pass.
    `ctx.confirm(...)`. Replace content through `util.temp_sibling` + `util.replace_file`
    (unique temp name, cleaned up on failure). Never delete on the evidence of a listing
    that had read errors (see `sync` mirror).
+   **Never write to a destination directly.** Write to `util.temp_sibling`, then
+   `ctx.fs.place(temp, dst)`: it replaces only what `reserve` allowed, so a file that appeared
+   after the check survives, and a killed run never leaves half a file under a real name.
+   Anything that decides first and acts later (`sync`, `dedupe`, `find-replace`) re-checks right
+   before acting (`check=` on `copy`/`delete`, `util.check_unchanged`). Every bulk delete asks
+   through `ctx.confirm`, and nothing is mirrored from an empty source.
 5. **Everything the user should know goes in `ctx.report`**, not `print`. Structured
    results go in `ctx.report.data` (it becomes the `--json` output; treat keys as API).
 6. **User interaction only via `ctx.prompter`; clipboard only via `ctx.clipboard`.**
@@ -143,6 +151,9 @@ violates one is a bug even if tests pass.
     config, and be covered by `shell/removal.py` (`menuforge uninstall`).
     Cascade parents carry `MultiSelectModel = Player` (else Explorer hides the menu for
     more than 15 items) and `%` in the fixed part of a command line is doubled.
+    **Everything that changes settings holds `lock.settings()`**, taken *before* reading the
+    state it decides on (`guarded` takes it again; that is fine). Never hold it while waiting
+    for the user. Do not add a global one-process limit: Explorer starts one process per item.
 11. **The launcher's `collect` protocol is load-bearing.** Exclusive file creation is the
     only mutex used (rename is not exclusive on NTFS). The leader heartbeats its lock,
     releases only its own, claims each item through an exclusive `.claim` marker, and
@@ -202,6 +213,9 @@ moving and overwriting files; treat that accordingly.
 - **Do not weaken a safety check to make a test pass** (confirmation, conflict policy,
   HKCU-only guard, "refuse destination inside source", plugin shadowing guard, the
   strict config loader). If a check is wrong, change it deliberately and say so.
+- **Never start a program by a bare name.** Go through `launch.start` or `programs.require`:
+  Windows looks in the current folder first, and that is the folder the user clicked. For the
+  same reason the menu's `python -m` keeps its `-P`.
 - **No `shell=True`, no string-built command lines.** Processes get an argv list.
   Template values are data, never re-parsed as templates or shell syntax.
 - **Secrets:** never log, report or echo passwords; never put them in `ctx.report`.

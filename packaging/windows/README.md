@@ -25,6 +25,8 @@ The script fetches PyInstaller through uv for that one run (`uv run --with pyins
 so PyInstaller is never added to `pyproject.toml`. It builds from `menuforge.spec`, then
 runs `smoke.py`, which drives the built program through real commands inside a temporary
 folder. Output goes to `dist\`, intermediate files to `build\`; both are git-ignored here.
+A folder build and a `-OneFile` build can sit side by side in `dist\`; each run replaces only
+its own kind, so rebuild both if you use both. They also use separate `build\` folders.
 
 | File | Purpose |
 |---|---|
@@ -35,15 +37,16 @@ folder. Output goes to `dist\`, intermediate files to `build\`; both are git-ign
 
 ## What you get
 
-Measured on the development machine (Windows 10, Python 3.14, PyInstaller 6.22):
+Measured on the development machine (Windows 10, Python 3.14, PyInstaller 6.22).
+Start-up is the median of seven runs; expect it to vary by a few hundredths of a second:
 
 | Build | Size | Files | Start-up (`--version`) |
 |---|---|---|---|
-| Folder (default) | 44.9 MB | 240 | 0.08 s |
-| Folder, `-Lean` | 29.9 MB | 221 | 0.10 s |
-| Folder, `-Small` | 22.2 MB | not counted | not measured |
-| `-OneFile -Lean` | 11.8 MB per program | 2 | 0.92 s |
-| From source, for comparison | | | 0.20 s |
+| Folder (default) | 44.9 MB | 240 | 0.11 s |
+| Folder, `-Lean` (earlier build) | 29.9 MB | 221 | 0.10 s |
+| Folder, `-Small` (earlier build) | 22.2 MB | not counted | not measured |
+| `-OneFile -Lean` | 11.3 MB per program | 2 | 1.00 s |
+| From source, for comparison | | | 0.17 s |
 
 The default `-OneFile` build (with Pillow and cryptography) was not built or measured.
 
@@ -51,7 +54,7 @@ The default `-OneFile` build (with Pillow and cryptography) was not built or mea
 240 pieces, and Windows and Python load each one only when it is first needed: a command
 loads its own module, and Pillow, cryptography, Tk and OpenSSL are read from disk only by
 the commands that use them. That is why the 45 MB build starts as fast as the 30 MB one
-(`copy-path --help`, `convert-image --help` and `encrypt --help` all take about 0.14 s).
+(`copy-path --help`, `convert-image --help` and `encrypt --help` all take about 0.2 s).
 
 **Two programs, always.** Windows decides when a program starts whether it gets a console
 window, so one `.exe` cannot be both a command-line tool and a silent menu handler.
@@ -74,7 +77,9 @@ right for daily use. Zip the folder to distribute it.
 
 After moving or updating the folder, run `menuforge.exe shell install` again
 (`shell status` says when the menu no longer matches). To remove everything:
-`menuforge.exe shell uninstall`, then delete the folder.
+`menuforge.exe uninstall` (menu, Send To shortcuts and off-switches; `--dry-run` lists them
+first), then delete the folder. Do it in that order: once the program is gone, its menu
+entries stay behind and do nothing.
 
 ## Configuration stays outside the program
 
@@ -128,9 +133,11 @@ These are deliberate; change them in `menuforge.spec` if your needs differ.
   it is a folder you copy and a menu you install with one command.
 - **It is specific** to the Windows architecture and Python version it was built with
   (64-bit here). Rebuild after changing either, and after every MenuForge update.
-- **Verified here:** the default, `-Lean`, `-Small` and `-OneFile -Lean` variants build and
+- **Verified here:** the default and `-OneFile -Lean` variants of the current code build and
   pass `smoke.py` (CLI commands on temporary files, the bundled default config, that the
-  menu plan points at `menuforgew.exe`, and in the default build image conversion and an
+  menu plan points at `menuforgew.exe`, that `uninstall --dry-run` can read the real registry,
+  and in the default build image conversion and an
   encrypt/decrypt round trip).
+  `-Lean` and `-Small` folder builds passed with an earlier version and were not rebuilt since.
   **Not verified:** `menuforgew.exe` started by Explorer, and the Tk dialogs in the built
   form; check those by hand after `shell install`.

@@ -180,6 +180,10 @@ It stays until you remove it, across restarts and sign-outs. Run `shell install`
 after changing the menu layout, after `config enable/disable`, and after moving or
 updating the program (the menu stores the program's full path).
 
+**Run it once after this update** if you run MenuForge from source or installed it with uv:
+older menu entries could run Python code from a `menuforge` folder planted in the folder you
+click in. Run `menuforge sendto sync` again too if you use "Send to" entries.
+
 To use a config file kept somewhere else permanently: `menuforge shell install --config D:\my\menu.toml`.
 That path is stored in the menu, so clicks use that file.
 
@@ -231,9 +235,15 @@ and `...\Drive\shell`.
 
 | Symptom | Check |
 |---|---|
+| "another MenuForge is changing settings" | Another window is installing, restoring or switching entries. Wait and try again |
+| "another sync is using ..." | A sync of the same or an overlapping folder is running. Let it finish |
+| "nothing to mirror in ..." | The source is empty: check that the drive or network share is connected |
+| A script stopped deleting files | Bulk deletes now ask first: add `--yes` |
+| Files named `.<letters>.mftmp` | Left by an interrupted run; delete them when no command is running |
 | Menu not visible on Windows 11 | It is under *Show more options* (Shift+F10) by design |
 | Menu shows old entries | `menuforge shell status`, then `menuforge shell install` |
 | A click does nothing or shows an error | `%LOCALAPPDATA%\menuforge\launcher.log` |
 | "configuration has problems" | `menuforge config validate` names the entry and the key |
 | Menu broke after moving the program | `menuforge shell install` from the new location |
+| `uninstall` or another command is unknown in the stand-alone build | It is an older build: rebuild with `packaging\windows\build.ps1` |
 | Want the previous menu back | `menuforge shell restore` |

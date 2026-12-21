@@ -18,7 +18,7 @@ from typing import Any
 from menuforge.core.command import Accepts, Command
 from menuforge.core.context import Context
 from menuforge.core.options import opt
-from menuforge.core.util import human_size, parse_size, read_text, replace_file, temp_sibling
+from menuforge.core.util import human_size, parse_size, read_text, temp_sibling
 from menuforge.errors import OptionError
 
 _CONFLICTS = ("rename", "overwrite", "skip", "error")
@@ -39,12 +39,12 @@ def _load_text(path: Path, encoding: str, limit: int) -> str:
     return found[0].lstrip("\ufeff")
 
 
-def _write_text(target: Path, text: str, encoding: str) -> None:
+def _write_text(ctx: Context, target: Path, text: str, encoding: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     temp = temp_sibling(target)
     try:
         temp.write_bytes(text.encode(encoding))
-        replace_file(temp, target)
+        ctx.fs.place(temp, target)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -146,16 +146,18 @@ class JsonToCsv(Command):
             ctx.fs.apply(
                 "convert",
                 source,
-                partial(self._convert, opts, limit, source, target),
+                partial(self._convert, ctx, opts, limit, source, target),
                 f"-> {target}",
             )
 
     @staticmethod
-    def _convert(opts: JsonToCsvOptions, limit: int, source: Path, target: Path) -> None:
+    def _convert(
+        ctx: Context, opts: JsonToCsvOptions, limit: int, source: Path, target: Path
+    ) -> None:
         text = _load_text(source, opts.encoding, limit)
         data = parse_json(text, source.suffix.lower() in _LINES_SUFFIXES)
         table = json_to_csv(data, _DELIMITERS[opts.delimiter], opts.flatten)
-        _write_text(target, table, "utf-8-sig" if opts.excel else "utf-8")
+        _write_text(ctx, target, table, "utf-8-sig" if opts.excel else "utf-8")
 
 
 # --------------------------------------------------------------- CSV -> JSON
@@ -275,12 +277,14 @@ class CsvToJson(Command):
             ctx.fs.apply(
                 "convert",
                 source,
-                partial(self._convert, opts, limit, source, target),
+                partial(self._convert, ctx, opts, limit, source, target),
                 f"-> {target}",
             )
 
     @staticmethod
-    def _convert(opts: CsvToJsonOptions, limit: int, source: Path, target: Path) -> None:
+    def _convert(
+        ctx: Context, opts: CsvToJsonOptions, limit: int, source: Path, target: Path
+    ) -> None:
         text = _load_text(source, opts.encoding, limit)
         if opts.delimiter == "auto":
             delimiter = "\t" if source.suffix.lower() == ".tsv" else sniff(text)
@@ -291,4 +295,4 @@ class CsvToJson(Command):
             result = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
         else:
             result = json.dumps(rows, ensure_ascii=False, indent=opts.indent or None) + "\n"
-        _write_text(target, result, "utf-8")
+        _write_text(ctx, target, result, "utf-8")

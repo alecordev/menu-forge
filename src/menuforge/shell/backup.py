@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from menuforge import __version__
-from menuforge.core import paths
+from menuforge.core import lock, paths
 from menuforge.errors import CommandError
 from menuforge.shell.registry import REG_DWORD, REG_SZ, RegistryBackend, Tree
 
@@ -364,7 +364,21 @@ def guarded(
     tree_keys: Iterable[str] = (),
     value_refs: Iterable[tuple[str, str]] = (),
 ) -> Iterator[Snapshot]:
-    """Back up, run the change, and roll it back if it does not complete."""
+    """Back up, run the change, and roll it back if it does not complete.
+
+    Holds the settings lock throughout. Callers that read the state to decide what to
+    change must take it themselves, before reading (it can be taken twice).
+    """
+    with lock.settings():
+        yield from _guarded(backend, reason, tree_keys, value_refs)
+
+
+def _guarded(
+    backend: RegistryBackend,
+    reason: str,
+    tree_keys: Iterable[str],
+    value_refs: Iterable[tuple[str, str]],
+) -> Iterator[Snapshot]:
     try:
         snapshot = capture(backend, reason, tree_keys, value_refs)
         save(snapshot)
@@ -390,6 +404,7 @@ def guarded(
         raise
 
 
+@lock.settings()
 def restore(backend: RegistryBackend, name: str | None = None) -> tuple[Snapshot, Path]:
     """Restore a backup. The state it replaces is backed up first, so this can be undone.
 

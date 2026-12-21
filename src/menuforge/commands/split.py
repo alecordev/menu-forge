@@ -119,7 +119,7 @@ class Split(Command):
             for number, size in enumerate(sizes, 1):
                 part = out / f"{file.name}.{number:0{width}d}"
                 names.append(part.name)
-                with open(part, "wb") as dst:
+                with open(part, "xb") as dst:  # never replaces: old parts are gone by now
                     remaining = size
                     while remaining > 0:
                         ctx.check_cancel()
@@ -237,7 +237,7 @@ class Join(Command):
                             dst.write(chunk)
             if expected and expected != digest.hexdigest():
                 raise OSError("joined file does not match the manifest checksum")
-            temp.replace(target)
+            ctx.fs.place(temp, target)
         finally:
             temp.unlink(missing_ok=True)
 

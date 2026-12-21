@@ -1,13 +1,14 @@
 """Undo journal: every move/rename/mkdir of a run is recorded as one batch."""
 
 import contextlib
-import errno
 import json
 import os
-import shutil
 import threading
 import time
 from pathlib import Path
+
+from menuforge.core import lock
+from menuforge.core.util import is_cross_volume, move_across, rename_new
 
 
 class Journal:
@@ -70,12 +71,12 @@ def _read(path: Path) -> list[dict[str, str]]:
 
 def _move_back(dst: str, src: str) -> None:
     try:
-        os.rename(dst, src)
+        rename_new(Path(dst), Path(src))
     except OSError as exc:
         # The original move crossed volumes, so the way back does too.
-        if exc.errno != errno.EXDEV and getattr(exc, "winerror", None) != 17:
+        if not is_cross_volume(exc):
             raise
-        shutil.move(dst, src)
+        move_across(Path(dst), Path(src))
 
 
 def _drive_ready(path: str) -> bool:
@@ -85,6 +86,14 @@ def _drive_ready(path: str) -> bool:
 
 
 def undo_last(directory: Path, dry_run: bool = False) -> tuple[str, list[str], list[str]]:
+    """Revert the most recent batch; see ``_undo_last``. One process at a time."""
+    if dry_run:
+        return _undo_last(directory, dry_run=True)
+    with lock.undo():
+        return _undo_last(directory, dry_run=False)
+
+
+def _undo_last(directory: Path, *, dry_run: bool) -> tuple[str, list[str], list[str]]:
     """Revert the most recent batch.
 
     Returns (label, reverted descriptions, problems). Operations that could not

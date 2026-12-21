@@ -6,7 +6,6 @@ journalling without having to implement any of them.
 """
 
 import dataclasses
-import errno
 import os
 import shutil
 import stat
@@ -21,7 +20,18 @@ from menuforge.core import paths, winapi
 from menuforge.core.clipboard import Clipboard, ReadOnlyClipboard, SystemClipboard
 from menuforge.core.journal import Journal
 from menuforge.core.parallel import default_workers
-from menuforge.core.util import replace_file, temp_sibling, unique_path
+from menuforge.core.util import (
+    copy_file,
+    copy_tree,
+    discard,
+    force_remove,
+    is_cross_volume,
+    move_across,
+    rename_new,
+    replace_file,
+    temp_sibling,
+    unique_path,
+)
 from menuforge.errors import Cancelled
 from menuforge.ui.prompt import NullPrompter, Prompter
 
@@ -99,18 +109,13 @@ def is_link_dir(path: Path) -> bool:
     return path.is_dir() and (path.is_symlink() or path.is_junction())
 
 
-def _force_remove(func: Callable[..., Any], path: str, _exc: BaseException) -> None:
-    """rmtree error hook: clear the read-only bit and retry once."""
-    os.chmod(path, stat.S_IWRITE)
-    func(path)
-
-
 class FileOps:
     """All file-system mutations go through here."""
 
     def __init__(self, ctx: "Context") -> None:
         self._ctx = ctx
         self._claimed: set[str] = set()
+        self._replaceable: set[str] = set()
         self._planned_dirs: set[str] = set()
         self._lock = threading.Lock()
 
@@ -167,8 +172,24 @@ class FileOps:
                 elif policy != "overwrite":
                     self._ctx.report.error("conflict", dst, "already exists")
                     return None
-            self._claimed.add(os.path.normcase(dst))
+            key = os.path.normcase(dst)
+            self._claimed.add(key)
+            if policy == "overwrite" or (policy == "newer" and exists):
+                self._replaceable.add(key)
             return dst
+
+    def _may_replace(self, dst: Path) -> bool:
+        """Whether ``reserve`` allowed replacing ``dst``. Otherwise a file that is there
+        now appeared after the check: it belongs to somebody else and is left alone."""
+        with self._lock:
+            return os.path.normcase(dst) in self._replaceable
+
+    def place(self, temp: Path, dst: Path) -> None:
+        """Give a finished temp file its reserved name (call inside ``apply``)."""
+        if self._may_replace(dst):
+            replace_file(temp, dst)
+        else:
+            rename_new(temp, dst)
 
     def mkdir(self, path: Path) -> bool:
         if path.is_dir():
@@ -199,44 +220,70 @@ class FileOps:
             if dst.is_dir() and not same:
                 # shutil.move would silently nest src inside dst; callers merge explicitly.
                 raise FileExistsError(17, "destination folder already exists", str(dst))
-            if dst.is_file() and not same:
-                os.replace(src, dst)
-            else:
-                try:
-                    os.rename(src, dst)
-                except OSError as exc:
-                    # Only a cross-volume move may degrade to copy + delete. Doing that
-                    # for, say, a sharing violation would leave a half-moved duplicate.
-                    if exc.errno != errno.EXDEV and getattr(exc, "winerror", None) != 17:
-                        raise
-                    shutil.move(str(src), str(dst))
+            replace = not same and self._may_replace(dst)
+            try:
+                if replace:
+                    os.replace(src, dst)
+                else:
+                    rename_new(src, dst)
+            except OSError as exc:
+                # Only a cross-volume move may degrade to copy + delete. Doing that
+                # for, say, a sharing violation would leave a half-moved duplicate.
+                if not is_cross_volume(exc):
+                    raise
+                move_across(src, dst, replace=replace)
             if self._ctx.journal:
                 self._ctx.journal.record("move", str(src), str(dst))
 
         return self.apply(action, src, do, f"-> {dst}")
 
-    def copy(self, src: Path, dst: Path, action: str = "copy") -> bool:
+    def copy(
+        self,
+        src: Path,
+        dst: Path,
+        action: str = "copy",
+        *,
+        replace: bool | None = None,
+        check: Callable[[], None] | None = None,
+    ) -> bool:
+        """Copy a file or folder; an interrupted copy never shows up under ``dst``.
+
+        ``replace`` defaults to what ``reserve`` allowed. For ``check`` see ``copy_file``.
+        """
+
         def do() -> None:
             dst.parent.mkdir(parents=True, exist_ok=True)
             if is_link_dir(src):
                 raise OSError("refusing to copy through a folder link")
             if src.is_dir():
-                shutil.copytree(src, dst, dirs_exist_ok=True, symlinks=True)
+                copy_tree(src, dst)
             elif dst.is_dir():
                 raise FileExistsError(17, "a folder with that name already exists", str(dst))
             else:
-                shutil.copy2(src, dst)
+                allowed = self._may_replace(dst) if replace is None else replace
+                copy_file(src, dst, replace=allowed, check=check)
 
         return self.apply(action, src, do, f"-> {dst}")
 
-    def delete(self, path: Path, *, recycle: bool = False, action: str = "delete") -> bool:
+    def delete(
+        self,
+        path: Path,
+        *,
+        recycle: bool = False,
+        action: str = "delete",
+        check: Callable[[], None] | None = None,
+    ) -> bool:
+        """``check`` runs right before the deletion and raises to keep the item."""
+
         def do() -> None:
+            if check is not None:
+                check()
             if recycle:
                 winapi.recycle(str(path))
             elif is_link_dir(path):
                 path.rmdir()  # remove the link itself, never what it points to
             elif path.is_dir():
-                shutil.rmtree(path, onexc=_force_remove)
+                shutil.rmtree(path, onexc=force_remove)
             else:
                 try:
                     path.unlink()
@@ -250,16 +297,22 @@ class FileOps:
         return self.apply("rmdir", path, path.rmdir)
 
     def write_bytes(self, path: Path, data: bytes, action: str = "write") -> bool:
-        """Atomic write: temp file in the same folder, then replace."""
+        """Atomic write: temp file in the same folder, then replace.
+
+        A path from ``reserve`` keeps to what was allowed there; any other is replaced.
+        """
 
         def do() -> None:
             path.parent.mkdir(parents=True, exist_ok=True)
             temp = temp_sibling(path)
             try:
                 temp.write_bytes(data)
-                replace_file(temp, path)
+                if os.path.normcase(path) in self._claimed:
+                    self.place(temp, path)
+                else:
+                    replace_file(temp, path)
             finally:
-                temp.unlink(missing_ok=True)
+                discard(temp)
 
         return self.apply(action, path, do)
 

@@ -4,6 +4,7 @@ import dataclasses
 import os
 import secrets
 import stat
+from functools import partial
 from pathlib import Path
 
 from menuforge.core import winapi
@@ -61,9 +62,10 @@ class DeletePattern(Command):
         if not opts.patterns:
             raise OptionError("delete-pattern: give at least one pattern")
         matcher = Matcher(opts.patterns, opts.exclude)
-        for folder in ctx.selection:
-            # Materialise first: deleting a folder mid-walk would make the walk fail on it.
-            matches = sorted(
+        # Materialise first: deleting a folder mid-walk would make the walk fail on it,
+        # and the question below needs the number.
+        found = [
+            sorted(
                 scan(
                     folder,
                     recursive=opts.recursive,
@@ -73,6 +75,12 @@ class DeletePattern(Command):
                 ),
                 key=lambda entry: entry.path,
             )
+            for folder in ctx.selection
+        ]
+        count = sum(map(len, found))
+        if count and not opts.recycle and not ctx.confirm(f"Permanently delete {count} match(es)?"):
+            return
+        for matches in found:
             removed: list[str] = []
             for entry in matches:
                 # Skip anything inside a folder this run already deleted.
@@ -101,7 +109,21 @@ class DeleteEmpty(Command):
     destructive = True
     Options = DeleteEmptyOptions
 
+    @staticmethod
+    def _remove(folder: Path, junk: bool) -> None:
+        """Unlike a recursive delete, rmdir fails if something was put in meanwhile."""
+        with os.scandir(folder) as it:
+            entries = list(it)
+        if any(not (junk and e.name.lower() in _JUNK) for e in entries):
+            raise OSError("no longer empty; kept")
+        for entry in entries:
+            os.chmod(entry.path, stat.S_IWRITE)
+            os.unlink(entry.path)
+        os.rmdir(folder)
+
     def run(self, ctx: Context, opts: DeleteEmptyOptions) -> None:
+        if not opts.recycle and not ctx.confirm("Permanently delete all empty folders found?"):
+            return
         for root in ctx.selection:
             removed: set[str] = set()
             # Bottom-up: a folder is empty when all its sub-folders were removed
@@ -114,7 +136,14 @@ class DeleteEmpty(Command):
                     continue
                 if any(not (opts.ignore_junk and f.lower() in _JUNK) for f in files):
                     continue
-                if ctx.fs.delete(Path(current), recycle=opts.recycle):
+                folder = Path(current)
+                if opts.recycle:
+                    done = ctx.fs.delete(folder, recycle=True)
+                else:
+                    done = ctx.fs.apply(
+                        "delete", folder, partial(self._remove, folder, opts.ignore_junk)
+                    )
+                if done:
                     removed.add(current)
 
 
@@ -133,6 +162,11 @@ class DeleteLocked(Command):
     Options = DeleteLockedOptions
 
     def run(self, ctx: Context, opts: DeleteLockedOptions) -> None:
+        question = f"Permanently delete {len(ctx.selection)} file(s)?"
+        if opts.on_reboot:
+            question += " A deletion scheduled for the next restart cannot be cancelled here."
+        if not ctx.confirm(question):
+            return
         for item in ctx.selection:
             if ctx.dry_run:
                 ctx.report.add("delete", item, status="planned")

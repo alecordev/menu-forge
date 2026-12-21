@@ -4,19 +4,22 @@ import contextlib
 import dataclasses
 import hashlib
 import os
+from functools import partial
 from pathlib import Path
 
+from menuforge.core import lock
 from menuforge.core.command import Accepts, Command
 from menuforge.core.context import Context
 from menuforge.core.options import opt
 from menuforge.core.parallel import pmap
-from menuforge.core.util import is_within, relative_to
+from menuforge.core.util import check_unchanged, is_temp_name, is_within, relative_to
 from menuforge.core.walk import Matcher, scan
 from menuforge.errors import CommandError
 
 # FAT timestamps have 2-second resolution; treat anything closer as equal.
 _MTIME_TOLERANCE = 2.0
-Index = dict[str, tuple[str, int, float]]  # normcased rel path -> (rel path, size, mtime)
+Item = tuple[str, int, float, int]  # rel path, size, mtime, mtime in ns
+Index = dict[str, Item]  # by normcased rel path
 
 
 def index(root: Path, matcher: Matcher, ctx: Context) -> tuple[Index, int]:
@@ -30,6 +33,11 @@ def index(root: Path, matcher: Matcher, ctx: Context) -> tuple[Index, int]:
         ctx.walk_error(path, exc)
 
     for entry in scan(root, matcher=matcher, on_error=failed):
+        if is_temp_name(entry.name):
+            # Copying it would spread a half-made file; whether it is still being
+            # written by another command cannot be known, so it is not deleted either.
+            ctx.report.info("leftover", entry.path, "from an interrupted copy; not synced")
+            continue
         try:
             st = entry.stat()
         except OSError as exc:
@@ -38,8 +46,16 @@ def index(root: Path, matcher: Matcher, ctx: Context) -> tuple[Index, int]:
         rel = relative_to(entry.path, root)
         # normcase, not casefold: the key must equate exactly what the file system
         # equates ("strasse" and "straße" are different files).
-        result[os.path.normcase(rel)] = (rel, st.st_size, st.st_mtime)
+        result[os.path.normcase(rel)] = (rel, st.st_size, st.st_mtime, st.st_mtime_ns)
     return result, errors
+
+
+def _expect(path: Path, known: Item | None) -> None:
+    """Fail unless ``path`` is still as it was when the folders were compared."""
+    if known is not None:
+        check_unchanged(path, (known[1], known[3]))
+    elif os.path.lexists(path):
+        raise OSError(f"{path.name} appeared meanwhile; it was left alone")
 
 
 def file_hash(path: Path) -> str:
@@ -83,11 +99,17 @@ class Sync(Command):
         if is_within(target, source) or is_within(source, target):
             raise CommandError("sync: source and target must be separate folders")
 
+        # Two syncs of overlapping folders would act on each other's half-done work.
+        with contextlib.nullcontext() if ctx.dry_run else lock.folders(source, target):
+            self._sync(ctx, opts, source, target)
+
+    @staticmethod
+    def _sync(ctx: Context, opts: SyncOptions, source: Path, target: Path) -> None:
         matcher = Matcher(opts.include, opts.exclude)
         left, unreadable = index(source, matcher, ctx)
         right = index(target, matcher, ctx)[0] if target.is_dir() else {}
 
-        def differs(a: tuple[str, int, float], b: tuple[str, int, float]) -> bool:
+        def differs(a: Item, b: Item) -> bool:
             if a[1] != b[1]:
                 return True
             if opts.compare == "size":
@@ -96,24 +118,42 @@ class Sync(Command):
                 return file_hash(source / a[0]) != file_hash(target / b[0])
             return abs(a[2] - b[2]) > _MTIME_TOLERANCE
 
-        copies: list[tuple[Path, Path]] = []
+        copies: list[tuple[Path, Path, Item | None]] = []  # from, to, what is there now
         for key, a in left.items():
             b = right.get(key)
             if b is None:
-                copies.append((source / a[0], target / a[0]))
+                copies.append((source / a[0], target / a[0], None))
             elif differs(a, b):
                 if opts.mode == "two-way" and b[2] > a[2]:
-                    copies.append((target / b[0], source / a[0]))
+                    copies.append((target / b[0], source / a[0], a))
                 elif opts.mode == "update" and b[2] > a[2] + _MTIME_TOLERANCE:
                     ctx.report.skip("skip", target / b[0], "target is newer")
                 else:
-                    copies.append((source / a[0], target / b[0]))
+                    copies.append((source / a[0], target / b[0], b))
         extras = [b for key, b in right.items() if key not in left]
         if opts.mode == "two-way":
-            copies.extend((target / b[0], source / b[0]) for b in extras)
+            copies.extend((target / b[0], source / b[0], None) for b in extras)
 
-        def copy(job: tuple[Path, Path]) -> bool:
-            return ctx.fs.copy(job[0], job[1], action="sync")
+        if opts.mode == "mirror" and extras and not unreadable:
+            if not left:
+                # An unplugged drive or an unmounted share looks like an empty folder.
+                raise CommandError(
+                    f"sync: nothing to mirror in {source}, so every matching file in {target} "
+                    "would be deleted; nothing was changed. Use a delete command if that is "
+                    "what you want"
+                )
+            if not ctx.confirm(f"Mirror will delete {len(extras)} file(s) from {target}. Go on?"):
+                return
+
+        def copy(job: tuple[Path, Path, Item | None]) -> bool:
+            origin, dest, known = job
+            return ctx.fs.copy(
+                origin,
+                dest,
+                action="sync",
+                replace=known is not None,
+                check=partial(_expect, dest, known),
+            )
 
         for _ in pmap(copy, copies, workers=ctx.workers, cancel=ctx.cancel):
             pass
@@ -127,8 +167,13 @@ class Sync(Command):
                 f"{unreadable} source item(s) could not be read; nothing was deleted",
             )
         elif opts.mode == "mirror":
+
+            def still_extra(b: Item) -> None:
+                _expect(source / b[0], None)
+                _expect(target / b[0], b)
+
             for b in extras:
-                ctx.fs.delete(target / b[0])
+                ctx.fs.delete(target / b[0], check=partial(still_extra, b))
             if not ctx.dry_run and target.is_dir():
                 # Drop folders that no longer exist in the source and are now empty.
                 for entry in sorted(

@@ -36,6 +36,119 @@ def _last_error(what: str) -> OSError:
     return OSError(code, f"{what}: {ctypes.FormatError(code)}")  # type: ignore[attr-defined,unused-ignore]
 
 
+def system_folder() -> str:
+    """C:\\Windows\\System32, asked from Windows and not from an environment variable."""
+    kernel32 = _dll("kernel32")
+    kernel32.GetSystemDirectoryW.argtypes = [wt.LPWSTR, wt.UINT]
+    buffer = ctypes.create_unicode_buffer(260)
+    if not kernel32.GetSystemDirectoryW(buffer, len(buffer)):
+        raise _last_error("system folder")
+    return buffer.value
+
+
+def user_name() -> str:
+    advapi32 = _dll("advapi32")
+    advapi32.GetUserNameW.argtypes = [wt.LPWSTR, ctypes.POINTER(wt.DWORD)]
+    size = wt.DWORD(257)
+    buffer = ctypes.create_unicode_buffer(size.value)
+    if not advapi32.GetUserNameW(buffer, ctypes.byref(size)):
+        raise _last_error("user name")
+    return buffer.value.lower()
+
+
+# ------------------------------------------------------------ named mutexes
+
+
+def create_mutex(name: str) -> tuple[int, bool]:
+    """Open or create a named mutex without owning it: (handle, it already existed).
+
+    Raises PermissionError when it belongs to a process we may not touch (elevated).
+    """
+    kernel32 = _dll("kernel32")
+    kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wt.BOOL, wt.LPCWSTR]
+    kernel32.CreateMutexW.restype = wt.HANDLE
+    ctypes.set_last_error(0)  # type: ignore[attr-defined,unused-ignore]
+    handle = kernel32.CreateMutexW(None, False, name)
+    code = ctypes.get_last_error()  # type: ignore[attr-defined,unused-ignore]
+    if not handle:
+        if code == 5:
+            raise PermissionError(code, f"mutex {name}")
+        raise _last_error(f"mutex {name}")
+    return handle, code == 183  # ERROR_ALREADY_EXISTS
+
+
+def wait_mutex(handle: int, seconds: float) -> bool:
+    """Try to own a mutex. True also when its last owner died without releasing it."""
+    kernel32 = _dll("kernel32")
+    kernel32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+    kernel32.WaitForSingleObject.restype = wt.DWORD
+    result = kernel32.WaitForSingleObject(handle, int(seconds * 1000))
+    if result == 0xFFFFFFFF:
+        raise _last_error("mutex")
+    return result in (0, 0x80)  # WAIT_OBJECT_0, WAIT_ABANDONED
+
+
+def release_mutex(handle: int) -> None:
+    kernel32 = _dll("kernel32")
+    kernel32.ReleaseMutex.argtypes = [wt.HANDLE]
+    kernel32.ReleaseMutex(handle)
+
+
+def close_handle(handle: int) -> None:
+    kernel32 = _dll("kernel32")
+    kernel32.CloseHandle.argtypes = [wt.HANDLE]
+    kernel32.CloseHandle(handle)
+
+
+# -------------------------------------------------------------- permissions
+
+
+def copy_permissions(source: str, target: str) -> None:
+    """Give ``target`` the access rules set on ``source`` itself.
+
+    Rules inherited from the folder are not copied: both files are in the same folder.
+    Does nothing where the file system has no access rules (FAT).
+    """
+    advapi32, kernel32 = _dll("advapi32"), _dll("kernel32")
+    pointer = ctypes.POINTER(ctypes.c_void_p)
+    advapi32.GetNamedSecurityInfoW.argtypes = [
+        wt.LPCWSTR, ctypes.c_int, wt.DWORD, pointer, pointer, pointer, pointer, pointer,
+    ]  # fmt: skip
+    advapi32.GetNamedSecurityInfoW.restype = wt.DWORD
+    advapi32.SetNamedSecurityInfoW.argtypes = [
+        wt.LPCWSTR, ctypes.c_int, wt.DWORD,
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+    ]  # fmt: skip
+    advapi32.SetNamedSecurityInfoW.restype = wt.DWORD
+    advapi32.GetSecurityDescriptorControl.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(wt.WORD), ctypes.POINTER(wt.DWORD),
+    ]  # fmt: skip
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    file_object, dacl_info = 1, 0x4
+    dacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p()
+    if advapi32.GetNamedSecurityInfoW(
+        source, file_object, dacl_info, None, None,
+        ctypes.byref(dacl), None, ctypes.byref(descriptor),
+    ):  # fmt: skip
+        return
+    try:
+        if not dacl:
+            return
+        control, revision = wt.WORD(), wt.DWORD()
+        advapi32.GetSecurityDescriptorControl(
+            descriptor, ctypes.byref(control), ctypes.byref(revision)
+        )
+        # SE_DACL_PROTECTED: the file does not inherit from its folder; keep it that way.
+        inherit = 0x80000000 if control.value & 0x1000 else 0x20000000
+        code = advapi32.SetNamedSecurityInfoW(
+            target, file_object, dacl_info | inherit, None, None, dacl, None
+        )
+        if code:
+            raise OSError(code, "cannot keep the permissions of the file being replaced")
+    finally:
+        kernel32.LocalFree(descriptor)
+
+
 # ---------------------------------------------------------------- clipboard
 
 
