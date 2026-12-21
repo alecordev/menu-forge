@@ -1,0 +1,404 @@
+# MenuForge configuration.
+#
+# After editing, run:   menuforge config validate   then   menuforge shell install
+#
+# Every [[menu]] entry is one of:
+#   command = "<name>"      a command (see `menuforge commands`), optionally with presets
+#   items = [...]           a submenu (needs a title)
+#   separator = true        a divider line
+#
+# Per-entry keys:
+#   id       stable identifier (required when the same command appears twice)
+#   title    menu text (default: the command's own title)
+#   icon     "C:\\path\\file.ico" or "shell32.dll,43"
+#   options  presets for the command's options (see `menuforge help <command>`)
+#   ask      option names to always ask for in a dialog, even when preset
+#   preview  true/false: force or skip the dry-run preview dialog
+#   enabled  false hides the entry without deleting it
+#            (or leave this file alone: `menuforge config list|disable|enable <ref>`)
+#   when     { files, dirs, background, drives, extensions, min, max, shift }
+#            (default: derived from what the command accepts)
+
+[settings]
+menu_title = "MenuForge"
+submenu = true            # false puts every entry directly in the context menu
+icon = ""
+workers = 0               # 0 = automatic
+debounce_ms = 150         # wait this long for the rest of a multi-selection
+preview_destructive = true
+show_summary = false
+journal = true            # enables `menuforge undo`
+journal_keep = 50
+plugin_paths = []         # folders or .py files with extra commands
+terminal = "auto"         # auto | wt | pwsh | powershell | cmd
+
+# ---------------------------------------------------------------- clipboard
+
+[[menu]]
+id = "copy-path"
+command = "copy-path"
+
+[[menu]]
+title = "Copy as"
+
+  [[menu.items]]
+  id = "copy-name"
+  title = "Name"
+  command = "copy-path"
+  options = { format = "name" }
+
+  [[menu.items]]
+  id = "copy-folder-path"
+  title = "Folder path (without the file name)"
+  command = "copy-path"
+  options = { format = "parent" }
+
+  [[menu.items]]
+  id = "copy-quoted"
+  title = "Quoted path"
+  command = "copy-path"
+  options = { quote = true }
+
+  [[menu.items]]
+  id = "copy-posix"
+  title = "Path with forward slashes"
+  command = "copy-path"
+  options = { format = "posix" }
+
+  [[menu.items]]
+  id = "copy-unc"
+  title = "UNC path"
+  command = "copy-path"
+  options = { format = "unc" }
+
+  [[menu.items]]
+  id = "copy-url"
+  title = "file:// URL"
+  command = "copy-path"
+  options = { format = "url" }
+
+  [[menu.items]]
+  separator = true
+
+  [[menu.items]]
+  id = "copy-content"
+  command = "copy-content"
+
+[[menu]]
+title = "Clipboard"
+
+  [[menu.items]]
+  id = "clip-append"
+  command = "clip-append"
+
+  [[menu.items]]
+  id = "clip-save"
+  command = "clip-save"
+
+# ------------------------------------------------------- rename and content
+
+[[menu]]
+separator = true
+
+[[menu]]
+id = "rename"
+command = "rename"
+
+[[menu]]
+id = "find-replace"
+command = "find-replace"
+
+[[menu]]
+id = "touch"
+command = "touch"
+
+[[menu]]
+title = "Attributes"
+
+  [[menu.items]]
+  id = "attrib-readonly-on"
+  title = "Set read-only"
+  command = "attrib"
+  options = { readonly = true }
+
+  [[menu.items]]
+  id = "attrib-readonly-off"
+  title = "Clear read-only"
+  command = "attrib"
+  options = { readonly = false }
+
+  [[menu.items]]
+  id = "attrib-hidden-on"
+  title = "Hide"
+  command = "attrib"
+  options = { hidden = true }
+
+  [[menu.items]]
+  id = "attrib-hidden-off"
+  title = "Unhide"
+  command = "attrib"
+  options = { hidden = false }
+
+  [[menu.items]]
+  id = "attrib-readonly-off-recursive"
+  title = "Clear read-only (including contents)"
+  command = "attrib"
+  options = { readonly = false, recursive = true }
+  when = { files = false, dirs = true }
+
+# ------------------------------------------------------------ copy and move
+
+[[menu]]
+separator = true
+
+[[menu]]
+id = "copy-to"
+command = "copy-to"
+
+[[menu]]
+id = "move-to"
+command = "move-to"
+
+[[menu]]
+id = "duplicate"
+command = "duplicate"
+
+[[menu]]
+title = "Organize"
+
+  [[menu.items]]
+  id = "pack"
+  command = "pack"
+
+  [[menu.items]]
+  id = "unpack"
+  command = "unpack"
+
+  [[menu.items]]
+  id = "merge-folders"
+  command = "merge-folders"
+
+  [[menu.items]]
+  id = "organize"
+  command = "organize"
+
+  [[menu.items]]
+  id = "sync"
+  command = "sync"
+
+  [[menu.items]]
+  id = "symlink"
+  command = "symlink"
+
+[[menu]]
+title = "Compress"
+
+  [[menu.items]]
+  id = "zip"
+  command = "zip"
+
+  [[menu.items]]
+  id = "zip-each"
+  title = "Compress each item to its own .zip"
+  command = "zip"
+  options = { each = true }
+
+  [[menu.items]]
+  id = "gzip"
+  title = "Compress to .gz (folders: .tar.gz)"
+  command = "gzip"
+
+  [[menu.items]]
+  separator = true
+
+  [[menu.items]]
+  id = "extract"
+  command = "extract"
+  when = { files = true, dirs = false, extensions = [".zip", ".tar", ".gz", ".tgz", ".bz2", ".tbz2", ".xz", ".txz"] }
+
+# ------------------------------------------------------------------- tools
+
+[[menu]]
+title = "Tools"
+
+  [[menu.items]]
+  id = "checksum-sha256"
+  title = "SHA-256 checksum"
+  command = "checksum"
+  options = { algorithm = "sha256" }
+
+  [[menu.items]]
+  id = "checksum-md5"
+  title = "MD5 checksum"
+  command = "checksum"
+  options = { algorithm = "md5" }
+
+  [[menu.items]]
+  id = "checksum-verify"
+  title = "Verify checksum list"
+  command = "checksum"
+  options = { check = true }
+  when = { files = true, dirs = false, extensions = [".sha256", ".sha1", ".md5", ".sha512"] }
+
+  [[menu.items]]
+  id = "dedupe"
+  command = "dedupe"
+  preview = false           # the default action only reports
+
+  [[menu.items]]
+  separator = true
+
+  [[menu.items]]
+  id = "split"
+  command = "split"
+
+  [[menu.items]]
+  id = "join"
+  command = "join"
+
+  [[menu.items]]
+  id = "encrypt"
+  command = "encrypt"
+
+  [[menu.items]]
+  id = "decrypt"
+  command = "decrypt"
+
+  [[menu.items]]
+  id = "convert-image"
+  command = "convert-image"
+
+  [[menu.items]]
+  id = "json-to-csv"
+  command = "json-to-csv"
+  when = { files = true, dirs = false, extensions = [".json", ".jsonl", ".ndjson"] }
+
+  [[menu.items]]
+  id = "csv-to-json"
+  command = "csv-to-json"
+  when = { files = true, dirs = false, extensions = [".csv", ".tsv"] }
+
+  [[menu.items]]
+  separator = true
+
+  [[menu.items]]
+  id = "mail"
+  command = "mail"
+
+  [[menu.items]]
+  id = "run-args"
+  command = "run-args"
+
+  [[menu.items]]
+  id = "regsvr"
+  command = "regsvr"
+
+  [[menu.items]]
+  id = "unregsvr"
+  title = "Unregister DLL"
+  command = "regsvr"
+  options = { unregister = true }
+
+# ----------------------------------------------------------------- folders
+
+[[menu]]
+title = "Folder"
+
+  [[menu.items]]
+  id = "new-folder"
+  command = "new-folder"
+
+  [[menu.items]]
+  id = "folder-size"
+  command = "folder-size"
+
+  [[menu.items]]
+  id = "folder-size-children"
+  title = "Size of sub-folders"
+  command = "folder-size"
+  options = { children = true }
+
+  [[menu.items]]
+  id = "change-icon"
+  command = "change-icon"
+
+  [[menu.items]]
+  separator = true
+
+  [[menu.items]]
+  id = "delete-empty"
+  command = "delete-empty"
+
+  [[menu.items]]
+  id = "delete-pattern"
+  command = "delete-pattern"
+
+[[menu]]
+id = "terminal"
+command = "terminal"
+
+[[menu]]
+id = "terminal-admin"
+title = "Terminal here (administrator)"
+command = "terminal"
+options = { admin = true }
+when = { files = false, dirs = true, background = true, max = 1, shift = true }
+
+# ------------------------------------------------------------------ delete
+
+[[menu]]
+separator = true
+
+[[menu]]
+title = "Delete"
+
+  [[menu.items]]
+  id = "delete-permanent"
+  command = "delete-permanent"
+
+  [[menu.items]]
+  id = "delete-locked"
+  command = "delete-locked"
+
+  [[menu.items]]
+  id = "shred"
+  command = "shred"
+
+# ---------------------------------------------------------- custom commands
+#
+# `exec` runs any program. Arguments are a list, so paths never need quoting.
+# Variables: {paths} {names} {path} {name} {stem} {ext} {path2}... {parent}
+#            {folder} {drive} {count} {pathsfile} {date:%Y%m%d} {env:NAME}
+#            {input:Prompt} {openfile:Prompt} {savefile:Prompt} {pickfolder:Prompt}
+# Filters:   {path|posix} {name|upper} {path|replace:.txt:.bak} {path|url}
+#
+# [[menu]]
+# id = "open-in-vscode"
+# title = "Open in VS Code"
+# command = "exec"
+# options = { program = "code", args = ["{paths}"], hidden = true }
+#
+# [[menu]]
+# id = "to-mp3"
+# title = "Convert to MP3"
+# command = "exec"
+# when = { files = true, dirs = false, extensions = [".wav", ".flac"] }
+# options = { program = "ffmpeg", mode = "each", args = ["-i", "{path}", "{parent}\\{stem}.mp3"] }
+#
+# Any built-in command can be preset the same way:
+#
+# [[menu]]
+# id = "clean-build"
+# title = "Clean build artifacts"
+# command = "delete-pattern"
+# options = { patterns = ["*.pyc", "*.obj", "*.tmp"], recycle = true }
+
+# ----------------------------------------------------------------- Send To
+#
+# Entries here become shortcuts in the Explorer "Send to" menu
+# (apply with `menuforge sendto sync`).
+#
+# [[sendto]]
+# name = "Backup folder"
+# command = "copy-to"
+# options = { to = "D:\\Backup", conflict = "newer" }

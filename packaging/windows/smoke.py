@@ -1,0 +1,102 @@
+"""Check a built menuforge.exe: run real commands on files in a temp folder.
+
+Usage:  python smoke.py path\\to\\menuforge.exe [--extras]
+
+--extras also checks image conversion and encryption (builds without -Lean).
+
+Everything happens inside a temporary folder that is also MENUFORGE_HOME, so the
+build under test never sees the real configuration, registry or user files.
+`shell plan` only prints; nothing is installed.
+"""
+
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+
+
+def tiny_png() -> bytes:
+    """A 2x2 red PNG, written by hand so this script needs nothing but Python."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    rows = b"".join(b"\x00" + b"\xff\x00\x00" * 2 for _ in range(2))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+def main() -> int:
+    exe = Path(sys.argv[1]).resolve()
+    extras = "--extras" in sys.argv[2:]
+    with tempfile.TemporaryDirectory(prefix="menuforge-smoke-") as tmp:
+        home, work = Path(tmp) / "home", Path(tmp) / "work"
+        home.mkdir()
+        (work / "folder").mkdir(parents=True)
+        (work / "a.txt").write_bytes(b"alpha\n")
+        (work / "folder" / "b.txt").write_bytes(b"beta\n")
+        (work / "data.json").write_bytes(b'[{"id": 1, "who": {"name": "Ana"}}]')
+        env = {**os.environ, "MENUFORGE_HOME": str(home)}
+
+        def run(*args: str) -> str:
+            done = subprocess.run(
+                [str(exe), *args], cwd=work, env=env, capture_output=True, text=True, timeout=120
+            )
+            if done.returncode != 0:
+                raise SystemExit(
+                    f"FAILED {args}: exit {done.returncode}\n{done.stdout}{done.stderr}"
+                )
+            return done.stdout
+
+        assert "MenuForge" in run("--version")
+        listed = {c["name"] for c in json.loads(run("commands", "--json"))}
+        assert {"rename", "zip", "extract", "json-to-csv", "checksum", "sync"} <= listed, listed
+        for name in sorted(listed):  # every command module imports and builds its options
+            run(name, "--help")
+        assert "OK:" in run("config", "validate")  # the bundled default.toml is readable
+        assert "copy-path" in run("config", "list")
+        plan = run("shell", "plan")
+        assert "menuforgew.exe" in plan and "--entry" in plan, "menu must start the windowless exe"
+
+        run("zip", "a.txt", "folder", "--name", "bundle")
+        run("extract", "bundle.zip", "--out", "out")
+        assert (work / "out" / "bundle" / "folder" / "b.txt").read_bytes() == b"beta\n"
+        run("gzip", "a.txt")
+        run("split", "a.txt", "--parts", "2")
+        run("join", "a.txt.001", "--out", "joined.txt")
+        assert (work / "joined.txt").read_bytes() == b"alpha\n"
+        run("json-to-csv", "data.json")
+        run("csv-to-json", "data.csv", "--nested")
+        assert json.loads((work / "data (2).json").read_text("utf-8")) == [
+            {"id": 1, "who": {"name": "Ana"}}
+        ]
+        sums = json.loads(run("checksum", "a.txt", "--algorithm", "sha256", "--json"))
+        assert sums["summary"], sums
+        run("rename", "a.txt", "--rules", "prefix:x_", "--dry-run")
+        run("find-replace", "folder", "--find", "beta", "--dry-run")
+        run("undo", "--list")
+        if extras:
+            (work / "pic.png").write_bytes(tiny_png())
+            run("convert-image", "pic.png", "--format", "jpg")
+            assert (work / "pic.jpg").read_bytes()[:2] == b"\xff\xd8", "not a JPEG"
+            run("encrypt", "a.txt", "--password", "smoke-test", "--yes")
+            run("decrypt", "a.txt.mfenc", "--password", "smoke-test")
+            assert (work / "a (2).txt").read_bytes() == b"alpha\n"  # a.txt is never replaced
+        assert not (home / "state" / "backups").exists(), (
+            "the smoke test must not touch the registry"
+        )
+    print(f"smoke test passed: {exe}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

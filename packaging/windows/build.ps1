@@ -1,0 +1,68 @@
+<#
+.SYNOPSIS
+  Build the stand-alone MenuForge programs with PyInstaller.
+
+.DESCRIPTION
+  Nothing here is needed to run MenuForge from source. PyInstaller is fetched by uv
+  for this one command and is not added to the project's dependencies.
+
+  Output goes to packaging\windows\dist:
+    default      dist\menuforge\            a folder: menuforge.exe, menuforgew.exe, _internal\
+    -OneFile     dist\menuforge.exe         two self-extracting programs (slower to start)
+                 dist\menuforgew.exe
+
+.PARAMETER OneFile
+  Build single-file programs instead of a folder.
+
+.PARAMETER Lean
+  Leave Pillow and cryptography out. convert-image, encrypt and decrypt then stop
+  with a message naming the missing package; everything else works.
+
+.PARAMETER Small
+  -Lean, and also without OpenSSL: smallest, but checksum and dedupe hash more slowly.
+
+.PARAMETER SkipSmokeTest
+  Do not run smoke.py against the result.
+#>
+param(
+    [switch]$OneFile,
+    [switch]$Lean,
+    [switch]$Small,
+    [switch]$SkipSmokeTest
+)
+
+$ErrorActionPreference = 'Stop'
+$here = $PSScriptRoot
+$root = (Resolve-Path (Join-Path $here '..\..')).Path
+
+$env:MENUFORGE_ONEFILE = if ($OneFile) { '1' } else { '' }
+if ($Small) { $Lean = $true }
+$env:MENUFORGE_LEAN = if ($Lean) { '1' } else { '' }
+$env:MENUFORGE_SMALL = if ($Small) { '1' } else { '' }
+
+# PyInstaller logs to stderr. Windows PowerShell 5.1 turns redirected stderr of a
+# native program into errors, so from here on failures are detected by exit code.
+$ErrorActionPreference = 'Continue'
+
+# --no-dev keeps test tools out of the build environment; the spec's exclude list
+# is what actually guarantees they are not bundled.
+$uv = @('run', '--project', $root, '--no-dev', '--with', 'pyinstaller>=6.10')
+if (-not $Lean) { $uv += @('--extra', 'all') }
+
+& uv @uv pyinstaller (Join-Path $here 'menuforge.spec') `
+    --noconfirm --clean `
+    --distpath (Join-Path $here 'dist') `
+    --workpath (Join-Path $here 'build')
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
+
+$exe = if ($OneFile) { Join-Path $here 'dist\menuforge.exe' } else { Join-Path $here 'dist\menuforge\menuforge.exe' }
+if (-not $SkipSmokeTest) {
+    $smoke = @((Join-Path $here 'smoke.py'), $exe)
+    if (-not $Lean) { $smoke += '--extras' }
+    & uv run --project $root --no-dev python @smoke
+    if ($LASTEXITCODE -ne 0) { throw 'The built program failed the smoke test.' }
+}
+
+$target = if ($OneFile) { Join-Path $here 'dist' } else { Join-Path $here 'dist\menuforge' }
+$size = (Get-ChildItem $target -Recurse -File | Measure-Object Length -Sum).Sum
+'{0}: {1:N1} MB' -f $target, ($size / 1MB)

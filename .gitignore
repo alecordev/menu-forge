@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+
+# Virtual environments (uv.lock IS committed: it pins the dev environment)
+.venv/
+venv/
+
+# Builds: wheels, and the stand-alone programs under packaging/windows
+build/
+dist/
+
+# Test, type-check and lint output
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+
+# MenuForge's own files, if MENUFORGE_HOME or --config points in here
+/menuforge.toml
+/menuforge.toml.*.bak
+*.state.json
+/state/
+launcher.log
+
+# Editors, tools and the operating system
+.vscode/
+.idea/
+*.swp
+*~
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
+Thumbs.db
+desktop.ini
+.DS_Store

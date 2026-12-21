@@ -1,0 +1,5 @@
+# Everything PyInstaller produces stays in this folder and out of git.
+build/
+dist/
+__pycache__/
+*.pyc

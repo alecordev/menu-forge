@@ -1,0 +1,287 @@
+"""Thin ctypes wrappers over the Win32 calls MenuForge needs.
+
+This is the only module allowed to touch ctypes. Every function raises
+UnsupportedError off Windows so callers can fail with a clear message.
+"""
+
+import ctypes
+import os
+import socket
+import subprocess
+import sys
+import time
+from ctypes import wintypes as wt
+from typing import Any
+
+from menuforge.errors import UnsupportedError
+
+IS_WINDOWS = sys.platform == "win32"
+
+FILE_ATTRIBUTE_READONLY = 0x1
+FILE_ATTRIBUTE_HIDDEN = 0x2
+FILE_ATTRIBUTE_SYSTEM = 0x4
+FILE_ATTRIBUTE_ARCHIVE = 0x20
+CF_UNICODETEXT = 13
+_EPOCH_AS_FILETIME = 116444736000000000
+
+
+def _dll(name: str) -> Any:
+    if not IS_WINDOWS:
+        raise UnsupportedError("this operation is only available on Windows")
+    return ctypes.WinDLL(name, use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
+
+
+def _last_error(what: str) -> OSError:
+    code = ctypes.get_last_error()  # type: ignore[attr-defined,unused-ignore]
+    return OSError(code, f"{what}: {ctypes.FormatError(code)}")  # type: ignore[attr-defined,unused-ignore]
+
+
+# ---------------------------------------------------------------- clipboard
+
+
+def _open_clipboard(user32: Any) -> None:
+    user32.OpenClipboard.argtypes = [wt.HWND]
+    for _ in range(20):
+        if user32.OpenClipboard(None):
+            return
+        time.sleep(0.02)
+    raise _last_error("cannot open the clipboard")
+
+
+def clipboard_get_text() -> str:
+    user32, kernel32 = _dll("user32"), _dll("kernel32")
+    user32.GetClipboardData.argtypes = [wt.UINT]
+    user32.GetClipboardData.restype = wt.HANDLE
+    kernel32.GlobalLock.argtypes = [wt.HGLOBAL]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [wt.HGLOBAL]
+    _open_clipboard(user32)
+    try:
+        handle = user32.GetClipboardData(CF_UNICODETEXT)
+        if not handle:
+            return ""
+        pointer = kernel32.GlobalLock(handle)
+        if not pointer:
+            return ""
+        try:
+            # Bounded by the block size: the data need not be NUL-terminated.
+            kernel32.GlobalSize.argtypes = [wt.HGLOBAL]
+            kernel32.GlobalSize.restype = ctypes.c_size_t
+            raw = ctypes.string_at(pointer, kernel32.GlobalSize(handle) & ~1)
+            return raw.decode("utf-16-le", "surrogatepass").split("\0", 1)[0]
+        finally:
+            kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()
+
+
+def clipboard_set_text(text: str) -> None:
+    user32, kernel32 = _dll("user32"), _dll("kernel32")
+    kernel32.GlobalAlloc.argtypes = [wt.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wt.HGLOBAL
+    kernel32.GlobalLock.argtypes = [wt.HGLOBAL]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [wt.HGLOBAL]
+    kernel32.GlobalFree.argtypes = [wt.HGLOBAL]
+    user32.SetClipboardData.argtypes = [wt.UINT, wt.HANDLE]
+    user32.SetClipboardData.restype = wt.HANDLE
+    # surrogatepass: file names may contain lone surrogates.
+    data = text.encode("utf-16-le", "surrogatepass") + b"\0\0"
+    # Prepare the memory first, so a failure leaves the clipboard as it was.
+    handle = kernel32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+    if not handle:
+        raise _last_error("GlobalAlloc")
+    pointer = kernel32.GlobalLock(handle)
+    if not pointer:
+        kernel32.GlobalFree(handle)
+        raise _last_error("GlobalLock")
+    ctypes.memmove(pointer, data, len(data))
+    kernel32.GlobalUnlock(handle)
+    try:
+        _open_clipboard(user32)
+    except OSError:
+        kernel32.GlobalFree(handle)
+        raise
+    try:
+        user32.EmptyClipboard()
+        if not user32.SetClipboardData(CF_UNICODETEXT, handle):
+            kernel32.GlobalFree(handle)
+            raise _last_error("SetClipboardData")
+    finally:
+        user32.CloseClipboard()
+
+
+# ------------------------------------------------------------- recycle bin
+
+
+class _SHFILEOPSTRUCTW(ctypes.Structure):
+    if ctypes.sizeof(ctypes.c_void_p) == 4:
+        _pack_ = 1  # shellapi.h packs this structure on 32-bit Windows only
+    _fields_ = (
+        ("hwnd", wt.HWND),
+        ("wFunc", wt.UINT),
+        ("pFrom", wt.LPCWSTR),
+        ("pTo", wt.LPCWSTR),
+        ("fFlags", ctypes.c_ushort),
+        ("fAnyOperationsAborted", wt.BOOL),
+        ("hNameMappings", ctypes.c_void_p),
+        ("lpszProgressTitle", wt.LPCWSTR),
+    )
+
+
+def recycle(path: str) -> None:
+    """Send a file or folder to the Recycle Bin."""
+    shell32 = _dll("shell32")
+    # FO_DELETE; FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI
+    # FOF_WANTNUKEWARNING (0x4000): where there is no Recycle Bin (network shares, some
+    # removable drives, items over the quota) the shell would otherwise delete for
+    # good and still report success.
+    flags = 0x4 | 0x10 | 0x40 | 0x400 | 0x4000
+    op = _SHFILEOPSTRUCTW(None, 3, os.path.abspath(path) + "\0", None, flags)
+    shell32.SHFileOperationW.argtypes = [ctypes.POINTER(_SHFILEOPSTRUCTW)]
+    result = shell32.SHFileOperationW(ctypes.byref(op))
+    if result or op.fAnyOperationsAborted:
+        raise OSError(result, f"could not move to the Recycle Bin: {path}")
+
+
+# ------------------------------------------------------ times and attributes
+
+
+def set_creation_time(path: str, timestamp: float) -> None:
+    kernel32 = _dll("kernel32")
+    kernel32.CreateFileW.argtypes = [
+        wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p, wt.DWORD, wt.DWORD, wt.HANDLE,
+    ]  # fmt: skip
+    kernel32.CreateFileW.restype = wt.HANDLE
+    kernel32.SetFileTime.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    kernel32.CloseHandle.argtypes = [wt.HANDLE]
+    # FILE_WRITE_ATTRIBUTES, share all, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS (for folders)
+    handle = kernel32.CreateFileW(path, 0x100, 0x7, None, 3, 0x02000000, None)
+    if handle in (None, wt.HANDLE(-1).value):
+        raise _last_error(path)
+    try:
+        value = int(timestamp * 10_000_000) + _EPOCH_AS_FILETIME
+        filetime = wt.FILETIME(value & 0xFFFFFFFF, value >> 32)
+        if not kernel32.SetFileTime(handle, ctypes.byref(filetime), None, None):
+            raise _last_error(path)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def get_attributes(path: str) -> int:
+    if not IS_WINDOWS:
+        raise UnsupportedError("file attributes are only available on Windows")
+    return os.stat(path, follow_symlinks=False).st_file_attributes
+
+
+def set_attributes(path: str, attributes: int) -> None:
+    kernel32 = _dll("kernel32")
+    kernel32.SetFileAttributesW.argtypes = [wt.LPCWSTR, wt.DWORD]
+    if not kernel32.SetFileAttributesW(path, attributes):
+        raise _last_error(path)
+
+
+# ------------------------------------------------------------ locked files
+
+
+def delete_on_reboot(path: str) -> None:
+    """Schedule deletion at next boot (requires administrator rights)."""
+    kernel32 = _dll("kernel32")
+    kernel32.MoveFileExW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, wt.DWORD]
+    if not kernel32.MoveFileExW(path, None, 0x4):  # MOVEFILE_DELAY_UNTIL_REBOOT
+        raise _last_error(path)
+
+
+class _RM_UNIQUE_PROCESS(ctypes.Structure):
+    _fields_ = (("dwProcessId", wt.DWORD), ("ProcessStartTime", wt.FILETIME))
+
+
+class _RM_PROCESS_INFO(ctypes.Structure):
+    _fields_ = (
+        ("Process", _RM_UNIQUE_PROCESS),
+        ("strAppName", wt.WCHAR * 256),
+        ("strServiceShortName", wt.WCHAR * 64),
+        ("ApplicationType", ctypes.c_int),
+        ("AppStatus", wt.ULONG),
+        ("TSSessionId", wt.DWORD),
+        ("bRestartable", wt.BOOL),
+    )
+
+
+def locking_processes(path: str) -> list[tuple[int, str]]:
+    """Processes holding ``path`` open, as (pid, application name)."""
+    rm = _dll("rstrtmgr")
+    session = wt.DWORD()
+    key = ctypes.create_unicode_buffer(33)
+    if rm.RmStartSession(ctypes.byref(session), 0, key):
+        return []
+    try:
+        resources = (wt.LPCWSTR * 1)(path)
+        if rm.RmRegisterResources(session, 1, resources, 0, None, 0, None):
+            return []
+        needed, count, reasons = wt.UINT(), wt.UINT(0), wt.DWORD()
+        result = rm.RmGetList(
+            session, ctypes.byref(needed), ctypes.byref(count), None, ctypes.byref(reasons)
+        )
+        if result != 234 or not needed.value:  # ERROR_MORE_DATA
+            return []
+        infos = (_RM_PROCESS_INFO * needed.value)()
+        count = wt.UINT(needed.value)
+        if rm.RmGetList(
+            session, ctypes.byref(needed), ctypes.byref(count), infos, ctypes.byref(reasons)
+        ):
+            return []
+        return [(i.Process.dwProcessId, i.strAppName) for i in infos[: count.value]]
+    finally:
+        rm.RmEndSession(session)
+
+
+# ------------------------------------------------------------------- paths
+
+
+def unc_path(path: str) -> str:
+    r"""UNC form of a path: the share for mapped drives, \\host\X$ otherwise."""
+    path = os.path.abspath(path)
+    if path.startswith("\\\\"):
+        return path
+    drive, rest = os.path.splitdrive(path)
+    if IS_WINDOWS:
+        mpr = _dll("mpr")
+        size = wt.DWORD(1024)
+        buffer = ctypes.create_unicode_buffer(size.value)
+        if mpr.WNetGetConnectionW(drive, buffer, ctypes.byref(size)) == 0:
+            return buffer.value + rest
+    return f"\\\\{socket.gethostname()}\\{drive.rstrip(':')}${rest}"
+
+
+# ------------------------------------------------------------------ launch
+
+
+def is_admin() -> bool:
+    if not IS_WINDOWS:
+        return os.geteuid() == 0  # type: ignore[attr-defined,unused-ignore]
+    return bool(_dll("shell32").IsUserAnAdmin())
+
+
+def run_elevated(program: str, args: list[str], cwd: str | None = None) -> None:
+    """Start a program through the UAC prompt."""
+    shell32 = _dll("shell32")
+    shell32.ShellExecuteW.argtypes = [
+        wt.HWND, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, ctypes.c_int,
+    ]  # fmt: skip
+    shell32.ShellExecuteW.restype = wt.HINSTANCE
+    result = shell32.ShellExecuteW(None, "runas", program, subprocess.list2cmdline(args), cwd, 1)
+    if (result or 0) <= 32:
+        raise OSError(f"could not start elevated: {program}")
+
+
+def notify_shell_changed(path: str | None = None) -> None:
+    """Tell Explorer that associations or a folder's appearance changed."""
+    if not IS_WINDOWS:
+        return
+    shell32 = _dll("shell32")
+    shell32.SHChangeNotify.argtypes = [wt.LONG, wt.UINT, ctypes.c_wchar_p, ctypes.c_void_p]
+    if path is None:
+        shell32.SHChangeNotify(0x08000000, 0, None, None)  # SHCNE_ASSOCCHANGED
+    else:
+        shell32.SHChangeNotify(0x00001000, 0x0005, path, None)  # SHCNE_UPDATEDIR, SHCNF_PATHW

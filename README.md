@@ -1,0 +1,381 @@
+# MenuForge
+
+File tools for the terminal and the Windows Explorer context menu: batch rename, copy/move
+with filters, folder sync, find and replace, split/join, checksums, duplicate finder,
+encryption, image conversion, clipboard helpers and more. One engine, two front ends, one
+TOML file to configure it, and a plugin API to extend it.
+
+- **Scriptable.** Every menu action is also `menuforge <command> ...` with `--dry-run` and `--json`.
+- **Safe by default.** Dry-run preview before destructive actions, no silent overwrites,
+  `menuforge undo` for renames and moves.
+- **Fast.** `scandir`-based traversal, parallel I/O, lazy imports (running one command loads one module).
+- **Configurable.** The whole menu (submenus, separators, presets, per-file-type visibility,
+  custom programs) is a TOML file.
+- **Extensible.** A command is a small Python class; drop a file in a plugin folder.
+- **Per-user.** No administrator rights, no DLL loaded into Explorer.
+
+Requires Windows 10/11 and Python 3.12+. The CLI's file commands also work on other platforms.
+It can also be built into stand-alone programs that need no Python: see
+[packaging/windows](packaging/windows/README.md).
+
+## Install
+
+```
+uv tool install .                    # core
+uv tool install ".[all]"             # + image conversion (Pillow) and encryption (cryptography)
+```
+
+Then, optionally, put it in Explorer:
+
+```
+menuforge config init                # writes %APPDATA%\menuforge\menuforge.toml
+menuforge shell install              # registers the context menu for the current user
+menuforge shell uninstall            # removes it again
+menuforge uninstall                  # removes the menu, Send To shortcuts and off-switches
+menuforge shell status               # what is installed, and whether it matches the config
+menuforge shell restore              # undo the last change to the menu
+menuforge shell try                  # show the menu until you press Enter, then put everything back
+```
+
+[RUNBOOK.md](RUNBOOK.md) has the step-by-step version: set up, run, configure, trial use
+that leaves nothing behind, permanent use, and removal.
+
+> **Windows 11:** the entries live in the classic menu, reached with *Show more options*
+> or Shift+F10. Entries in the compact Windows 11 menu need a packaged native shell
+> extension, which MenuForge deliberately does not ship.
+
+## Using the CLI
+
+```
+menuforge commands                               # list everything
+menuforge help rename                            # options of one command
+menuforge rename *.jpg --rules "regex/IMG_(\d+)/holiday-\1" --rules case:lower --dry-run
+menuforge sync D:\Photos --to E:\Backup\Photos --mode mirror -n
+menuforge find-replace src --find "foo" --replace "bar" --include "*.py" --backup
+menuforge checksum release.zip --algorithm sha256 --write
+menuforge dedupe D:\Downloads --action recycle --keep oldest
+menuforge undo
+```
+
+Options shared by every file command: `-n/--dry-run`, `-y/--yes`, `--json`, `-q/--quiet`,
+`--workers N`, `--config PATH`. Wildcards in paths are expanded by MenuForge itself.
+Exit codes: `0` success, `1` some items failed, `2` bad usage or configuration, `130` cancelled.
+
+## Commands
+
+| Group | Command | What it does |
+|---|---|---|
+| Organize | `rename` | Batch rename with an ordered chain of rules (see below) |
+| | `organize` | Sort files into folders by type, extension, date, first letter or size |
+| | `pack` / `unpack` | Move the selection into a new sub-folder / move a folder's contents up |
+| | `merge-folders` | Merge several folders into one |
+| Copy & Move | `copy-to` / `move-to` | Copy or move with include/exclude filters and a conflict policy |
+| | `duplicate` | Copy items next to themselves |
+| | `sync` | Update, mirror or two-way sync of two folders (compare by time, size or hash) |
+| Delete | `delete-permanent` | Delete without the Recycle Bin |
+| | `delete-pattern` | Recursively delete files matching wildcards |
+| | `delete-empty` | Delete empty folders (optionally ignoring `Thumbs.db` and friends) |
+| | `delete-locked` | Delete files in use; names the locking process, can schedule for reboot |
+| | `shred` | Overwrite then delete |
+| Content | `find-replace` | Search/replace text or regex across files, preserving encoding and newlines |
+| | `split` / `join` | Split a file into parts with an integrity manifest, and rebuild it |
+| | `checksum` | Compute, write and verify MD5/SHA/BLAKE2/CRC32 checksums |
+| | `dedupe` | Find identical files; report, delete, recycle or hard-link the extras |
+| | `encrypt` / `decrypt` | Password encryption (AES-256-GCM, scrypt) |
+| | `convert-image` | Convert and resize images |
+| Archive | `zip` | Compress the selection into one `.zip`, or one per item with `--each` |
+| | `gzip` | Compress each file to `name.gz` and each folder to `name.tar.gz` |
+| | `extract` | Extract `.zip`, `.tar(.gz/.bz2/.xz)`, `.gz`, `.bz2`, `.xz` into a folder or file named after the archive |
+| Convert | `json-to-csv` | JSON array of objects (or JSON Lines) to CSV; nested objects become `a.b` columns |
+| | `csv-to-json` | CSV/TSV to JSON; `--nested` turns `a.b` columns back into objects |
+| Clipboard | `copy-path` | Copy the full path, the folder path (`--format parent`), name, UNC path, `file://` URL, or a custom template |
+| | `copy-content` | Copy a file's text, or a folder's listing |
+| | `clip-append` / `clip-save` | Append the clipboard to a file / save it as a new file |
+| Metadata | `touch` | Set or shift modified, accessed and creation times |
+| | `attrib` | Set or clear read-only, hidden, system, archive |
+| Folders | `new-folder` | Create one or more (nested) folders |
+| | `folder-size` | Measure folders, optionally per sub-folder |
+| | `change-icon` | Custom folder icon |
+| | `symlink` | Symbolic link, hard link or junction |
+| Launch | `terminal` | Open a terminal here |
+| | `run-args` | Run a program with typed arguments |
+| | `regsvr` | Register/unregister a COM library |
+| | `exec` | Run any program on the selection (custom commands) |
+| | `mail` | New e-mail draft with the selection attached |
+
+### Safety behaviour worth knowing
+
+- **Nothing is overwritten unless you ask.** Conflict policies default to `rename`, `skip`
+  or `error`. `--conflict overwrite` replaces what was there *before* the run; two items of
+  the same run are never written to one path (the second is reported as an error).
+- `convert-image` with only a new size would land on the image itself, so by default it
+  writes `name (2).ext`; pass `--conflict overwrite` (or `--suffix`/`--out`) to choose.
+  Animated and multi-page images are refused rather than flattened to one frame.
+- `find-replace`: an empty `--replace` only searches. To remove matches use
+  `--delete-matches`. `--backup` never replaces an existing `.bak` and skips `.bak` files.
+- `sync --mode mirror` deletes nothing if any part of the source could not be read.
+- `split` refuses to write over part files that already exist (`--overwrite` replaces the
+  whole old set). `join --delete-parts` deletes parts only after a manifest-verified join.
+- `shred` refuses files that have other hard links, and removes links instead of
+  overwriting their targets. No destructive command follows a junction or folder symlink.
+- `zip` and `gzip` write an archive only if every item could be read, so
+  `--delete-original` never deletes something that is not in the archive. `extract` never
+  writes into an existing folder (it makes `name (2)`), and refuses archive members that
+  point outside the destination.
+- `csv-to-json` converts only unambiguous values: `007`, `1,5` and `TRUE` stay text, so
+  codes with leading zeros survive. `json-to-csv` writes a UTF-8 signature so Excel reads
+  accents (`--no-excel` to omit it). Both hold the file in memory (`--max-size`, 256 MB).
+- A folder selected together with items inside it is handled once.
+- Relative path options (`--to`, `--out`, `--manifest`, ...) are relative to the folder of
+  the selection, which from the CLI is the current directory.
+- Empty folders are kept by `copy-to`, `move-to` and `merge-folders`; a filtered move
+  removes only the folders it emptied itself.
+
+### Rename rules
+
+`--rules` may be repeated; rules run in order. A rule is `name<sep>arg<sep>arg`, where the
+separator is whatever character follows the name, so pick one that does not occur in your text.
+
+| Rule | Example | Effect |
+|---|---|---|
+| `replace` | `replace:old:new` | Literal replace |
+| `regex` | `regex/(\d+)/n\1/i` | Regex replace (`i` = ignore case) |
+| `case` | `case:lower` | `lower`, `upper`, `title`, `sentence`, `swap` |
+| `prefix` / `suffix` | `prefix:2026_` | Add text |
+| `insert` | `insert:3:-` | Insert at position (negative counts from the end) |
+| `remove` | `remove:0:4` | Remove `count` characters from `start` |
+| `strip` / `trim` | `strip:_` | Strip characters / collapse whitespace |
+| `number` | `number:1:1:3:_:prefix` | start, step, padding, separator, position |
+| `date` | `date:%Y-%m-%d_:prefix:mtime` | File date |
+| `template` | `template:{parent}-{n:03}{ext}` | `{stem} {ext} {name} {n} {parent} {mtime:%Y}` |
+| `ext` | `ext:jpg` | Change the extension |
+| `ascii` / `sanitize` | `ascii` | Remove accents / replace characters invalid in file names |
+
+`--scope stem|name|ext` chooses what text rules act on (default: the name without extension).
+Swaps and chains (`a→b`, `b→a`) are handled; an existing file is never overwritten.
+
+## Configuration
+
+`menuforge config init` writes a fully commented file; `menuforge config default` prints it.
+After editing run `menuforge config validate` and `menuforge shell install`.
+
+```toml
+[settings]
+menu_title = "MenuForge"
+submenu = true              # false: entries directly in the context menu
+preview_destructive = true  # dry-run preview window before destructive commands
+
+[[menu]]
+id = "rename"
+command = "rename"
+
+[[menu]]
+title = "Copy as"           # a submenu
+  [[menu.items]]
+  id = "copy-name"
+  title = "Name"
+  command = "copy-path"
+  options = { format = "name" }
+
+[[menu]]
+separator = true
+
+[[menu]]                    # any command can be preset...
+id = "clean-build"
+title = "Clean build artifacts"
+command = "delete-pattern"
+options = { patterns = ["*.pyc", "*.obj"], recycle = true }
+
+[[menu]]                    # ...and `exec` runs any program
+id = "to-mp3"
+title = "Convert to MP3"
+command = "exec"
+when = { files = true, dirs = false, extensions = [".wav", ".flac"] }
+options = { program = "ffmpeg", mode = "each", args = ["-i", "{path}", "{parent}\\{stem}.mp3"] }
+
+[[sendto]]                  # "Send to" entries: apply with `menuforge sendto sync`
+name = "Backup folder"
+command = "copy-to"
+options = { to = "D:\\Backup", conflict = "newer" }
+```
+
+Entry keys: `id`, `title`, `command`, `options` (presets), `ask` (options to always ask for),
+`icon`, `preview`, `enabled`, `when`, `separator`, `items`.
+`when` keys: `files`, `dirs`, `background` (empty area of a folder), `drives`, `extensions`,
+`min`, `max`, `shift` (only while Shift is held). Without `when`, visibility follows what the
+command accepts.
+
+### Switching entries on and off
+
+Everything sits under one cascading menu named by `settings.menu_title` (`submenu = false`
+puts the entries directly in the context menu instead). To hide entries without editing
+the file:
+
+```
+menuforge config list                      # every entry and submenu with its reference
+menuforge config disable shred "@tools"    # an entry by id, a whole submenu by @title
+menuforge config enable shred
+menuforge shell install                    # apply to Explorer
+```
+
+An entry that is switched off does not run, even if Explorer still shows it because
+`shell install` has not been run yet.
+
+The switched-off references are kept in `menuforge.state.json` next to the config file; your
+TOML is never rewritten. This also works with the built-in default menu, before you have
+a config file. `enabled = false` in the TOML still works and wins.
+
+In the GUI, options a command marks as essential are asked in a generated dialog unless the
+entry presets them. In a dialog, list values are separated with `;`.
+
+### Template variables (`exec`)
+
+`args` is a list, so paths never need quoting. `{paths}` or `{names}` alone in an element
+expands to one argument per selected item.
+
+| Variable | Meaning |
+|---|---|
+| `{paths}` `{names}` | all selected items |
+| `{path}` `{name}` `{stem}` `{ext}` | the first item; `{path2}`, `{name3}`… for the Nth |
+| `{parent}` `{parent_name}` | folder containing the selection |
+| `{folder}` | the selected folder if exactly one folder is selected, else `{parent}` |
+| `{drive}` `{count}` `{date:%Y%m%d}` `{env:NAME}` | misc |
+| `{pathsfile}` `{namesfile}` | a temp file listing the items, one per line |
+| `{input:Prompt}` `{openfile:Prompt}` `{savefile:Prompt}` `{pickfolder:Prompt}` | ask at run time |
+
+Filters: `{path|posix}`, `{name|upper}`, `{name|lower}`, `{path|url}`, `{path|unc}`,
+`{path|quote}`, `{path|replace:.txt:.bak}`, `{name|regex:^(\d+):n\1}`. Use `{{`/`}}` for braces.
+
+## What MenuForge changes on your PC, and how to undo it
+
+MenuForge writes to exactly these places, all per-user, none needing administrator rights:
+
+| What | Where | Written by |
+|---|---|---|
+| Its own menu | `HKCU\Software\Classes\{*, Directory, Directory\Background, Drive}\shell\MenuForge` (or `MenuForge.*` with `submenu = false`) | `shell install` / `uninstall` |
+| Off-switch of another program's menu verb | `LegacyDisable`, and the marker `DisabledByMenuForge`, in `HKCU\Software\Classes\<class>\shell\<verb>` | `apps disable` / `enable` |
+| Off-switch of another program's shell extension | one value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked` | `apps disable` / `enable` |
+| Send To shortcuts | `%APPDATA%\Microsoft\Windows\SendTo\<name>.lnk` | `sendto sync` |
+| Its own files | config and state folders (see *Where things live*) | |
+
+It never writes outside `HKCU`, never deletes or edits a key that belongs to another
+program, and never changes machine-wide (`HKLM`) settings.
+
+Every one of those changes is backed up first, and can be rolled back:
+
+- **No backup, no change.** Before a key or value is touched, what is there is saved to
+  `%LOCALAPPDATA%\menuforge\backups\` with its exact value types. If the backup cannot be
+  written, the change is refused.
+- **All or nothing.** `shell install` builds and validates the complete menu before
+  touching the registry, reads it back afterwards, and puts the previous menu back if
+  anything fails half-way. Installing a menu that is already in place changes nothing.
+- **`menuforge uninstall`** takes back everything in this table except its own files: the
+  menu, its Send To shortcuts and the off-switches it set. Switches set by you or another
+  tool stay. `--dry-run` lists what it would remove, and it works even if the config is broken.
+- **`menuforge shell restore`** puts back the state before the most recent change
+  (`shell restore <name>` for an older one; `shell backups` lists them). A restore is
+  itself backed up, so running it again undoes it.
+- **Works without MenuForge.** Next to every backup is a `.reg` file holding the same
+  state. Double-click it (or `reg import file.reg`) to restore by hand, even if MenuForge
+  is broken or uninstalled.
+- **A backup cannot be turned against you.** Restoring refuses any file that names a key
+  or value outside the list above, so an edited or damaged backup cannot delete other
+  registry keys.
+- `sendto sync` never replaces or removes a shortcut it did not create, copies each shortcut
+  it replaces or removes to the backups folder first, and puts the folder back if it fails.
+- `config init --force` keeps the previous file as `menuforge.toml.<time>.bak`.
+- The 40 most recent registry backups are kept.
+
+Empty parent keys created on the way to MenuForge's own (for example
+`HKCU\Software\Classes\Drive\shell`) are left in place after an uninstall or restore: they
+have no effect, and removing keys MenuForge does not own is exactly what it promises not to do.
+
+## Other programs' menu entries
+
+```
+menuforge apps list
+menuforge apps disable "*/handler/SomeExtension"
+menuforge apps enable  "*/handler/SomeExtension"
+```
+
+Changes are per-user and reversible, and show after Explorer restarts. `enable` removes the
+off-switch, and the per-user verb key that held it if nothing else is in that key.
+`apps list` reads the merged view (machine-wide and per-user); `disable`/`enable` only ever
+write the per-user off-switch described above, and each change is backed up.
+
+## Plugins
+
+```python
+# my_plugins/word_count.py
+import dataclasses
+from menuforge.core.command import Accepts, Command
+from menuforge.core.options import opt
+
+
+@dataclasses.dataclass
+class WordCountOptions:
+    encoding: str = opt("utf-8", help="Text encoding")
+
+
+class WordCount(Command):
+    name = "word-count"
+    title = "Count words"
+    description = "Count the words in text files."
+    accepts = Accepts(dirs=False)
+    informational = True
+    Options = WordCountOptions
+
+    def run(self, ctx, opts):
+        for path in ctx.selection:
+            words = len(path.read_text(opts.encoding).split())
+            ctx.report.info("words", path, str(words))
+```
+
+```toml
+[settings]
+plugin_paths = ["C:\\Users\\me\\my_plugins"]
+
+[[menu]]
+command = "word-count"
+```
+
+The command immediately has CLI flags, a menu entry, a generated dialog, dry-run and JSON
+output. Packages can also expose commands through the `menuforge.commands` entry-point group.
+Plugins are ordinary Python code running with your privileges: only load ones you trust.
+
+## Where things live
+
+| | Default | Override |
+|---|---|---|
+| Config | `%APPDATA%\menuforge\menuforge.toml` | `MENUFORGE_CONFIG_DIR`, `--config` |
+| State (undo journal, registry backups, log) | `%LOCALAPPDATA%\menuforge` | `MENUFORGE_STATE_DIR` |
+| Portable mode | | `MENUFORGE_HOME` holds both |
+
+## Limitations
+
+- Windows 11: classic context menu only (see above).
+- Explorer starts one process per selected item for registry-based entries; MenuForge merges
+  them into one run after a short settle time (`debounce_ms`).
+- `shred` cannot guarantee erasure on SSDs or copy-on-write file systems.
+- `mail` opens an `.eml` draft; web-mail users have to import the file.
+- `undo` keeps items whose drive is missing (unplugged, offline) for a later `undo`.
+- `undo` covers renames, moves and created folders, not deletions or content changes. A
+  file replaced by `--conflict overwrite` is not brought back, and the record of a run is
+  written when the run ends, so a run that is killed half-way cannot be undone.
+- Template filters cannot contain `|`, `{` or `}`, so `{name|regex:...}` is limited to
+  patterns without alternation or `{n}` quantifiers.
+- Relative `plugin_paths` are relative to the config file. Plugins are ordinary Python code
+  and run with your rights: list only files you trust.
+- After a launcher process is killed mid-run, clicks on the same entry are ignored for about
+  three seconds, and paths left over from the interrupted click are discarded, not reused.
+
+## Development
+
+See [AGENTS.md](AGENTS.md).
+
+```
+uv sync
+uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run mypy
+packaging\windows\build.ps1          # optional: stand-alone programs, see packaging/windows
+```
