@@ -3,7 +3,9 @@
 Versions follow [semantic versioning](https://semver.org/). Before 1.0, options and file formats
 may still change between minor versions; a change that needs action from you is marked **Action**.
 
-## 0.1.0 (first public version)
+## 0.1.0 (2026-12-22)
+
+First public version.
 
 - File commands for the terminal and the Explorer context menu: rename, copy, move, sync, find and
   replace, split and join, checksums, duplicates, archives, encryption, image and data conversion.
