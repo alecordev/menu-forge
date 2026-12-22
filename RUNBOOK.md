@@ -124,6 +124,9 @@ Config changes affect the CLI at once. They reach the Explorer menu's *layout* (
 order, which entries exist) only after `menuforge shell install`; option presets of an
 existing entry apply on the next click without reinstalling.
 
+The second menu, **MenuForge Quick** (UUID, secrets, password, timestamp), comes from the
+`[[quick]]` blocks. If you made your config file before that menu existed, add them yourself.
+
 ## 4. Temporary use: nothing permanent
 
 ### 4a. A sandbox for settings and state

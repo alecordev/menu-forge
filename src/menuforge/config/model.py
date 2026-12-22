@@ -24,7 +24,8 @@ from menuforge.errors import ConfigError, OptionError
 @dataclasses.dataclass(slots=True)
 class Settings:
     menu_title: str = opt("MenuForge", help="Text of the top-level cascading menu")
-    submenu: bool = opt(True, help="Group all entries under one cascading menu")
+    quick_title: str = opt("MenuForge Quick", help="Text of the second menu, for [[quick]]")
+    submenu: bool = opt(True, help="Group all [[menu]] entries under one cascading menu")
     icon: str = opt("", help="Icon for the cascading menu ('file.ico' or 'lib.dll,3')")
     workers: int = opt(0, help="Worker threads for I/O-heavy commands (0 = automatic)")
     debounce_ms: int = opt(150, help="How long to wait for more selected items from Explorer")
@@ -78,12 +79,13 @@ class MenuEntry:
 class Config:
     settings: Settings = dataclasses.field(default_factory=Settings)
     menu: list[MenuEntry] = dataclasses.field(default_factory=list)
+    quick: list[MenuEntry] = dataclasses.field(default_factory=list)
     sendto: list[MenuEntry] = dataclasses.field(default_factory=list)
     source: Path | None = None
 
     def entries(self) -> Iterator[MenuEntry]:
-        """Every command entry (menu tree and Send To), depth-first."""
-        for top in (*self.menu, *self.sendto):
+        """Every command entry (both menus and Send To), depth-first."""
+        for top in (*self.menu, *self.quick, *self.sendto):
             for entry in top.walk():
                 if entry.command:
                     yield entry
@@ -209,7 +211,7 @@ def _strict(options_cls: type, table: Mapping[str, Any], where: str) -> None:
 
 def parse(data: Mapping[str, Any], source: Path | None = None) -> Config:
     """Build a validated Config from parsed TOML."""
-    if unknown := set(data) - {"settings", "menu", "sendto"}:
+    if unknown := set(data) - {"settings", "menu", "quick", "sendto"}:
         raise ConfigError(f"unknown top-level key(s): {sorted(unknown)}")
     table = _table(data.get("settings", {}), "settings")
     _strict(Settings, table, "settings")
@@ -217,8 +219,9 @@ def parse(data: Mapping[str, Any], source: Path | None = None) -> Config:
         settings = build(Settings, table)
     except OptionError as exc:
         raise ConfigError(f"settings: {exc}") from None
-    if not settings.menu_title.strip():
-        raise ConfigError("settings.menu_title: must not be empty")
+    for name in ("menu_title", "quick_title"):
+        if not getattr(settings, name).strip():
+            raise ConfigError(f"settings.{name}: must not be empty")
     for name, low, high in (
         ("workers", 0, 256),
         ("debounce_ms", 0, 10_000),
@@ -238,10 +241,13 @@ def parse(data: Mapping[str, Any], source: Path | None = None) -> Config:
             plugin = base / plugin
         resolved.append(os.path.abspath(plugin))
     settings.plugin_paths = resolved
-    menu = [
-        _entry(raw, f"menu[{i}]")
-        for i, raw in enumerate(_typed(data.get("menu", []), list, "menu"))
-    ]
+    menu, quick = (
+        [
+            _entry(raw, f"{section}[{i}]")
+            for i, raw in enumerate(_typed(data.get(section, []), list, section))
+        ]
+        for section in ("menu", "quick")
+    )
     sendto = [
         _entry(raw, f"sendto[{i}]", sendto=True)
         for i, raw in enumerate(_typed(data.get("sendto", []), list, "sendto"))
@@ -250,7 +256,7 @@ def parse(data: Mapping[str, Any], source: Path | None = None) -> Config:
         if not entry.command:
             raise ConfigError(f"sendto '{entry.title}': needs a 'command'")
         entry.id = entry.id or f"sendto-{slug(entry.title)}"
-    config = Config(settings=settings, menu=menu, sendto=sendto, source=source)
+    config = Config(settings=settings, menu=menu, quick=quick, sendto=sendto, source=source)
 
     seen: dict[str, str] = {}
     for entry in config.entries():
@@ -265,7 +271,8 @@ def parse(data: Mapping[str, Any], source: Path | None = None) -> Config:
             )
         seen[key] = entry.command
     submenus: set[str] = set()
-    for entry in (e for top in config.menu for e in top.walk() if e.is_submenu and e.id):
+    tops = (*config.menu, *config.quick)
+    for entry in (e for top in tops for e in top.walk() if e.is_submenu and e.id):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", entry.id):
             raise ConfigError(
                 f"submenu id {entry.id!r}: use only letters, digits, '-', '_' and '.'"
@@ -349,6 +356,7 @@ def _refs(config: Config) -> Iterator[tuple[str, str, MenuEntry, bool]]:
                 yield entry.id, entry.id, entry, on
 
     yield from walk(config.menu, "@", "@", True)
+    yield from walk(config.quick, "@quick/", "@quick/", True)
     yield from walk(config.sendto, "@sendto/", "@sendto/", True)
 
 

@@ -41,6 +41,11 @@ On Windows 11 every step below starts with *Show more options* (or Shift+F10).
 - [ ] **5.** Shift+right-click the empty area of the `files` folder: **Terminal here** and
       **Terminal here (administrator)** are both there. Without Shift, only the first.
 
+- [ ] **5a.** Right-click the empty area of `files`, **MenuForge Quick** > **UUID**, then paste: a
+      UUID. Nothing opened. The same menu is on the desktop, and not on a file.
+- [ ] **5b.** **Secret (hex)**, then paste: 64 characters. Press Win+V: the UUID is in the history
+      (if you have it on), the secret is not.
+
 ## Many files at once
 
 - [ ] **6.** Select all 20 notes and choose **Advanced rename...**. **One** dialog opens, not 20.

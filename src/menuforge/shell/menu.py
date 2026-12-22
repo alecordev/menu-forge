@@ -23,6 +23,7 @@ from menuforge.shell import backup
 from menuforge.shell.registry import RegistryBackend, Tree, Value
 
 OWNER = "MenuForge"
+QUICK = f"{OWNER}.Quick"  # key of the second menu; sorts right after the first
 FROZEN_LAUNCHER = "menuforgew.exe"
 TARGETS: dict[str, str] = {
     "files": r"HKCU\Software\Classes\*\shell",
@@ -150,29 +151,31 @@ def _emit(
 
 
 def build_plan(config: Config, launcher: list[str] | None = None) -> list[Key]:
-    """Registry keys that realise ``config.menu``. Pure: touches nothing."""
+    """Registry keys that realise both menus of ``config``. Pure: touches nothing."""
     registry.load_plugins(config.settings.plugin_paths)
     launcher = launcher or launcher_argv(config.source)
     plan: list[Key] = []
+
+    def cascade(entries: list[MenuEntry], top: str, title: str, target: str) -> None:
+        children: list[Key] = []
+        if not _emit(entries, f"{top}\\shell", target, launcher, children):
+            return
+        values: dict[str, Value] = {"MUIVerb": title, "SubCommands": ""}
+        if target != "background":
+            # Without it Explorer assumes "Document" and hides the whole menu
+            # when more than 15 items are selected.
+            values["MultiSelectModel"] = "Player"
+        if config.settings.icon:
+            values["Icon"] = config.settings.icon
+        plan.append(Key(top, values))
+        plan.extend(children)
+
     for target, root in TARGETS.items():
         if config.settings.submenu:
-            top = f"{root}\\{OWNER}"
-            children: list[Key] = []
-            if _emit(config.menu, f"{top}\\shell", target, launcher, children):
-                values: dict[str, Value] = {
-                    "MUIVerb": config.settings.menu_title,
-                    "SubCommands": "",
-                }
-                if target != "background":
-                    # Without it Explorer assumes "Document" and hides the whole menu
-                    # when more than 15 items are selected.
-                    values["MultiSelectModel"] = "Player"
-                if config.settings.icon:
-                    values["Icon"] = config.settings.icon
-                plan.append(Key(top, values))
-                plan.extend(children)
+            cascade(config.menu, f"{root}\\{OWNER}", config.settings.menu_title, target)
         else:
             _emit(config.menu, root, target, launcher, plan, name_prefix=f"{OWNER}.")
+        cascade(config.quick, f"{root}\\{QUICK}", config.settings.quick_title, target)
     return plan
 
 

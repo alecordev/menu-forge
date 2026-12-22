@@ -88,6 +88,9 @@ def main() -> int:
         assert (work / "copy" / "b.txt").read_bytes() == b"beta\n"
         run("config", "disable", "shred")  # takes the settings lock
         assert "OFF  shred" in run("config", "list")
+        for name in ("uuid", "secret", "password", "timestamp"):
+            run(name, "--dry-run")  # without it, the real clipboard would be replaced
+        assert "MenuForge.Quick" in plan, "the second menu"
         run("undo", "--list")
         # Reads the real registry and Send To folder, so what it finds depends on this PC:
         # what counts is that every check ran.

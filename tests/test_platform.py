@@ -273,8 +273,8 @@ class TestWinRegistry:
         assert count > 100 and all(
             path.startswith("hkcu\\software\\classes\\") for path in fake.writes
         )
-        assert len(menu.owned_keys(reg)) == 3
-        assert menu.uninstall(reg) == 3 and menu.owned_keys(reg) == []
+        assert len(menu.owned_keys(reg)) == 4  # files, folders, empty space, Quick
+        assert menu.uninstall(reg) == 4 and menu.owned_keys(reg) == []
         assert not any("menuforge" in key for key in fake.keys)
 
     def test_unavailable_off_windows(self, monkeypatch: pytest.MonkeyPatch) -> None:

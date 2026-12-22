@@ -93,6 +93,10 @@ that needed `--yes` in a script, `130` cancelled (also when you answer a questio
 | Clipboard | `copy-path` | Copy the full path, the folder path (`--format parent`), name, UNC path, `file://` URL, or a custom template |
 | | `copy-content` | Copy a file's text, or a folder's listing |
 | | `clip-append` / `clip-save` | Append the clipboard to a file / save it as a new file |
+| Quick | `uuid` | Copy a new random UUID (version 4) |
+| | `secret` | Copy a random secret: 32 bytes as hex, or `--format url`; `--bytes` 16 to 1024 |
+| | `password` | Copy a random password: 20 characters; `--length` 12 to 256, `--no-symbols` |
+| | `timestamp` | Copy the current UTC time, e.g. `2026-12-22T11:22:35Z` |
 | Metadata | `touch` | Set or shift modified, accessed and creation times |
 | | `attrib` | Set or clear read-only, hidden, system, archive |
 | Folders | `new-folder` | Create one or more (nested) folders |
@@ -211,11 +215,35 @@ Entry keys: `id`, `title`, `command`, `options` (presets), `ask` (options to alw
 `min`, `max`, `shift` (only while Shift is held). Without `when`, visibility follows what the
 command accepts.
 
+### The Quick menu
+
+Small actions that need no file have a menu of their own, **MenuForge Quick**: right-click empty
+space in a folder or on the desktop. One click puts a new UUID, secret, password or timestamp on
+the clipboard, without a dialog; you only see a message if copying failed.
+
+```toml
+[settings]
+quick_title = "MenuForge Quick"
+
+[[quick]]
+command = "uuid"
+when = { files = true, dirs = true, background = true }   # also when a file is clicked
+```
+
+`[[quick]]` entries take the same keys as `[[menu]]`, and any command can be one. A config file
+without a `[[quick]]` section has no second menu; `menuforge config default` prints the section
+to copy.
+
+Secrets and passwords are never shown, reported or logged, and are marked so that Windows keeps
+them out of the clipboard history (Win+V) and does not sync them to other devices. Other clipboard
+programs are asked to ignore them too, but may not. They stay on the clipboard until you copy
+something else.
+
 ### Switching entries on and off
 
-Everything sits under one cascading menu named by `settings.menu_title` (`submenu = false`
-puts the entries directly in the context menu instead). To hide entries without editing
-the file:
+The file actions sit under one cascading menu named by `settings.menu_title` (`submenu = false`
+puts them directly in the context menu instead). To hide entries of either menu without
+editing the file:
 
 ```
 menuforge config list                      # every entry and submenu with its reference
@@ -262,7 +290,7 @@ MenuForge writes to exactly these places, all per-user, none needing administrat
 
 | What | Where | Written by |
 |---|---|---|
-| Its own menu | `HKCU\Software\Classes\{*, Directory, Directory\Background, Drive}\shell\MenuForge` (or `MenuForge.*` with `submenu = false`) | `shell install` / `uninstall` |
+| Its own menu | `HKCU\Software\Classes\{*, Directory, Directory\Background, Drive}\shell\MenuForge`, `MenuForge.Quick` next to it (and `MenuForge.*` with `submenu = false`) | `shell install` / `uninstall` |
 | Off-switch of another program's menu verb | `LegacyDisable`, and the marker `DisabledByMenuForge`, in `HKCU\Software\Classes\<class>\shell\<verb>` | `apps disable` / `enable` |
 | Off-switch of another program's shell extension | one value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked` | `apps disable` / `enable` |
 | Send To shortcuts | `%APPDATA%\Microsoft\Windows\SendTo\<name>.lnk` | `sendto sync` |

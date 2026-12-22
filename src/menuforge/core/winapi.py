@@ -188,20 +188,25 @@ def clipboard_get_text() -> str:
         user32.CloseClipboard()
 
 
-def clipboard_set_text(text: str) -> None:
-    user32, kernel32 = _dll("user32"), _dll("kernel32")
+# What password managers set as well. The first asks clipboard programs to look away; the
+# other two are read by Windows itself, for Win+V and for syncing to other devices.
+_PRIVATE_FORMATS = (
+    "ExcludeClipboardContentFromMonitorProcessing",
+    "CanIncludeInClipboardHistory",
+    "CanUploadToCloudClipboard",
+)
+
+
+def _global_copy(data: bytes) -> int:
+    """Copy ``data`` to a memory block of the kind the clipboard takes over."""
+    kernel32 = _dll("kernel32")
     kernel32.GlobalAlloc.argtypes = [wt.UINT, ctypes.c_size_t]
     kernel32.GlobalAlloc.restype = wt.HGLOBAL
     kernel32.GlobalLock.argtypes = [wt.HGLOBAL]
     kernel32.GlobalLock.restype = ctypes.c_void_p
     kernel32.GlobalUnlock.argtypes = [wt.HGLOBAL]
     kernel32.GlobalFree.argtypes = [wt.HGLOBAL]
-    user32.SetClipboardData.argtypes = [wt.UINT, wt.HANDLE]
-    user32.SetClipboardData.restype = wt.HANDLE
-    # surrogatepass: file names may contain lone surrogates.
-    data = text.encode("utf-16-le", "surrogatepass") + b"\0\0"
-    # Prepare the memory first, so a failure leaves the clipboard as it was.
-    handle = kernel32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+    handle: int | None = kernel32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
     if not handle:
         raise _last_error("GlobalAlloc")
     pointer = kernel32.GlobalLock(handle)
@@ -210,18 +215,43 @@ def clipboard_set_text(text: str) -> None:
         raise _last_error("GlobalLock")
     ctypes.memmove(pointer, data, len(data))
     kernel32.GlobalUnlock(handle)
+    return handle
+
+
+def clipboard_set_text(text: str, *, private: bool = False) -> None:
+    """``private`` keeps the text out of the clipboard history and the cloud clipboard."""
+    user32, kernel32 = _dll("user32"), _dll("kernel32")
+    kernel32.GlobalFree.argtypes = [wt.HGLOBAL]
+    user32.SetClipboardData.argtypes = [wt.UINT, wt.HANDLE]
+    user32.SetClipboardData.restype = wt.HANDLE
+    user32.RegisterClipboardFormatW.argtypes = [wt.LPCWSTR]
+    user32.RegisterClipboardFormatW.restype = wt.UINT
+    # The marks go first: if one cannot be set, the text must not get there either.
+    items: list[tuple[int, bytes]] = []
+    for name in _PRIVATE_FORMATS if private else ():
+        number = user32.RegisterClipboardFormatW(name)
+        if not number:
+            raise _last_error("RegisterClipboardFormat")
+        items.append((number, bytes(4)))  # a DWORD 0: no
+    # surrogatepass: file names may contain lone surrogates.
+    items.append((CF_UNICODETEXT, text.encode("utf-16-le", "surrogatepass") + b"\0\0"))
+    # Prepare the memory first, so a failure leaves the clipboard as it was.
+    ours: list[tuple[int, int]] = []  # not yet handed over, so ours to free
     try:
+        for kind, data in items:
+            ours.append((kind, _global_copy(data)))
         _open_clipboard(user32)
-    except OSError:
-        kernel32.GlobalFree(handle)
-        raise
-    try:
-        user32.EmptyClipboard()
-        if not user32.SetClipboardData(CF_UNICODETEXT, handle):
-            kernel32.GlobalFree(handle)
-            raise _last_error("SetClipboardData")
+        try:
+            user32.EmptyClipboard()
+            while ours:
+                if not user32.SetClipboardData(*ours[0]):
+                    raise _last_error("SetClipboardData")
+                ours.pop(0)
+        finally:
+            user32.CloseClipboard()
     finally:
-        user32.CloseClipboard()
+        for _kind, handle in ours:
+            kernel32.GlobalFree(handle)
 
 
 # ------------------------------------------------------------- recycle bin

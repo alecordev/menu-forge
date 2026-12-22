@@ -43,6 +43,11 @@ BUILTINS: dict[str, str] = {
     "copy-content": "menuforge.commands.clipboard:CopyContent",
     "clip-append": "menuforge.commands.clipboard:ClipAppend",
     "clip-save": "menuforge.commands.clipboard:ClipSave",
+    # generate (the Quick menu)
+    "uuid": "menuforge.commands.generate:Uuid",
+    "secret": "menuforge.commands.generate:Secret",
+    "password": "menuforge.commands.generate:Password",
+    "timestamp": "menuforge.commands.generate:Timestamp",
     # metadata
     "touch": "menuforge.commands.times:Touch",
     "attrib": "menuforge.commands.times:Attrib",

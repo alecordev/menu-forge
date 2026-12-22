@@ -22,6 +22,7 @@
 
 [settings]
 menu_title = "MenuForge"
+quick_title = "MenuForge Quick"   # the second menu, see [[quick]] below
 submenu = true            # false puts every entry directly in the context menu
 icon = ""
 workers = 0               # 0 = automatic
@@ -375,6 +376,37 @@ title = "Delete"
   [[menu.items]]
   id = "shred"
   command = "shred"
+
+# -------------------------------------------------------------- quick menu
+#
+# A second menu for small actions that need no file. Same keys as [[menu]]. By default an
+# entry shows when you right-click empty space in a folder or on the desktop; to have it on
+# files and folders too, add:   when = { files = true, dirs = true, background = true }
+# Secrets and passwords stay out of the clipboard history (Win+V) and are never shown.
+
+[[quick]]
+id = "uuid"
+command = "uuid"
+
+[[quick]]
+id = "secret-hex"
+title = "Secret (hex)"
+command = "secret"
+options = { format = "hex" }
+
+[[quick]]
+id = "secret-url"
+title = "Secret (URL-safe)"
+command = "secret"
+options = { format = "url" }
+
+[[quick]]
+id = "password"
+command = "password"
+
+[[quick]]
+id = "timestamp"
+command = "timestamp"
 
 # ---------------------------------------------------------- custom commands
 #

@@ -516,6 +516,9 @@ def cmd_config(argv: list[str]) -> int:
                         _print(f"{pad}{entry.title or entry.command}  [{entry.id}]{presets}")
 
             show(config.menu, 0)
+            if config.quick:
+                _print(f"\n{config.settings.quick_title}:")
+                show(config.quick, 1)
             if config.sendto:
                 _print("\nSend To:")
                 show(config.sendto, 1)

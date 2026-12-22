@@ -10,6 +10,10 @@ class Clipboard(Protocol):
 
     def set_text(self, text: str) -> None: ...
 
+    def set_secret(self, text: str) -> None:
+        """Like set_text, but kept out of the clipboard history and cloud clipboard."""
+        ...
+
 
 class SystemClipboard:
     def get_text(self) -> str:
@@ -17,6 +21,9 @@ class SystemClipboard:
 
     def set_text(self, text: str) -> None:
         winapi.clipboard_set_text(text)
+
+    def set_secret(self, text: str) -> None:
+        winapi.clipboard_set_text(text, private=True)
 
 
 class ReadOnlyClipboard:
@@ -32,15 +39,21 @@ class ReadOnlyClipboard:
     def set_text(self, text: str) -> None:
         self._written = text
 
+    set_secret = set_text
+
 
 class MemoryClipboard:
     """In-process clipboard for tests and dry runs."""
 
     def __init__(self, text: str = "") -> None:
         self.text = text
+        self.private = False
 
     def get_text(self) -> str:
         return self.text
 
     def set_text(self, text: str) -> None:
-        self.text = text
+        self.text, self.private = text, False
+
+    def set_secret(self, text: str) -> None:
+        self.text, self.private = text, True

@@ -133,6 +133,8 @@ violates one is a bug even if tests pass.
    results go in `ctx.report.data` (it becomes the `--json` output; treat keys as API).
 6. **User interaction only via `ctx.prompter`; clipboard only via `ctx.clipboard`.**
    Commands must work with `NullPrompter` (non-interactive) and may run on a worker thread.
+   A generated secret goes through `ctx.clipboard.set_secret` (no clipboard history, no cloud
+   sync) and never into the report, an error message or a log.
 7. **Options are a dataclass of `opt()` fields.** Supported types: `bool`, `int`, `float`,
    `str`, `Path`, `T | None`, `list[T]`. Give every option a `help`. Mark with
    `prompt=True` only the few options a user must supply in the GUI. Validate option
@@ -185,7 +187,8 @@ violates one is a bug even if tests pass.
 1. Add or extend a module in `src/menuforge/commands/`: an options dataclass and a
    `Command` subclass with `name` (kebab-case), `title`, `description`, `group`.
 2. Register it in `BUILTINS` in `commands/__init__.py` (`"name": "module:Class"`).
-3. Add it to `config/default.toml` if it belongs in the default menu (the test suite
+3. Add it to `config/default.toml` if it belongs in the default menu: `[[menu]]` for work on
+   files, `[[quick]]` for small actions that need no selection (the test suite
    checks every built-in except `exec` is reachable from the default menu).
 4. Tests, at minimum: the happy path on a real temp tree; a dry run that asserts the tree
    is byte-for-byte unchanged and the report says `planned`; each conflict policy; invalid
