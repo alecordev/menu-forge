@@ -34,6 +34,8 @@ class DeletePermanent(Command):
 
     def run(self, ctx: Context, opts: DeletePermanentOptions) -> None:
         items = ctx.top_level()  # a folder takes its selected children with it
+        if opts.recycle:
+            ctx.require_recycle_bin(items)
         if not opts.recycle and not ctx.confirm(f"Permanently delete {len(items)} item(s)?"):
             return
         for item in items:
@@ -46,7 +48,7 @@ class DeletePatternOptions:
     exclude: list[str] = opt(factory=list, help="Never delete names matching these globs")
     recursive: bool = opt(True, help="Search sub-folders")
     dirs: bool = opt(False, help="Also delete matching folders")
-    recycle: bool = opt(False, help="Send to the Recycle Bin instead of deleting")
+    recycle: bool = opt(True, help="Send to the Recycle Bin (off: delete permanently)")
 
 
 class DeletePattern(Command):
@@ -77,9 +79,14 @@ class DeletePattern(Command):
             )
             for folder in ctx.selection
         ]
-        count = sum(map(len, found))
-        if count and not opts.recycle and not ctx.confirm(f"Permanently delete {count} match(es)?"):
-            return
+        if count := sum(map(len, found)):
+            if opts.recycle:
+                ctx.require_recycle_bin(ctx.selection)
+                question = f"Move {count} match(es) to the Recycle Bin?"
+            else:
+                question = f"Permanently delete {count} match(es)?"
+            if not ctx.confirm(question):
+                return
         for matches in found:
             removed: list[str] = []
             for entry in matches:
@@ -122,7 +129,9 @@ class DeleteEmpty(Command):
         os.rmdir(folder)
 
     def run(self, ctx: Context, opts: DeleteEmptyOptions) -> None:
-        if not opts.recycle and not ctx.confirm("Permanently delete all empty folders found?"):
+        if opts.recycle:
+            ctx.require_recycle_bin(ctx.selection)
+        elif not ctx.confirm("Permanently delete all empty folders found?"):
             return
         for root in ctx.selection:
             removed: set[str] = set()

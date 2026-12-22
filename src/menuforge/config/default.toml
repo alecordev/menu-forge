@@ -8,7 +8,8 @@
 #   separator = true        a divider line
 #
 # Per-entry keys:
-#   id       stable identifier (required when the same command appears twice)
+#   id       stable identifier (required when the same command appears twice). Give submenus
+#            one too: it keeps them switched off when you change their title
 #   title    menu text (default: the command's own title)
 #   icon     "C:\\path\\file.ico" or "shell32.dll,43"
 #   options  presets for the command's options (see `menuforge help <command>`)
@@ -39,6 +40,7 @@ id = "copy-path"
 command = "copy-path"
 
 [[menu]]
+id = "copy-as"
 title = "Copy as"
 
   [[menu.items]]
@@ -85,6 +87,7 @@ title = "Copy as"
   command = "copy-content"
 
 [[menu]]
+id = "clipboard"
 title = "Clipboard"
 
   [[menu.items]]
@@ -113,6 +116,7 @@ id = "touch"
 command = "touch"
 
 [[menu]]
+id = "attributes"
 title = "Attributes"
 
   [[menu.items]]
@@ -164,6 +168,7 @@ id = "duplicate"
 command = "duplicate"
 
 [[menu]]
+id = "organize"
 title = "Organize"
 
   [[menu.items]]
@@ -185,12 +190,15 @@ title = "Organize"
   [[menu.items]]
   id = "sync"
   command = "sync"
+  options = { recycle = true }   # what mirror removes goes to the Recycle Bin;
+  ask = ["recycle"]              # untick it for network folders and USB sticks
 
   [[menu.items]]
   id = "symlink"
   command = "symlink"
 
 [[menu]]
+id = "compress"
 title = "Compress"
 
   [[menu.items]]
@@ -219,6 +227,7 @@ title = "Compress"
 # ------------------------------------------------------------------- tools
 
 [[menu]]
+id = "tools"
 title = "Tools"
 
   [[menu.items]]
@@ -302,6 +311,7 @@ title = "Tools"
 # ----------------------------------------------------------------- folders
 
 [[menu]]
+id = "folder"
 title = "Folder"
 
   [[menu.items]]
@@ -332,6 +342,7 @@ title = "Folder"
   [[menu.items]]
   id = "delete-pattern"
   command = "delete-pattern"
+  ask = ["recycle"]              # untick it for network folders and USB sticks
 
 [[menu]]
 id = "terminal"
@@ -350,6 +361,7 @@ when = { files = false, dirs = true, background = true, max = 1, shift = true }
 separator = true
 
 [[menu]]
+id = "delete"
 title = "Delete"
 
   [[menu.items]]
@@ -391,7 +403,7 @@ title = "Delete"
 # id = "clean-build"
 # title = "Clean build artifacts"
 # command = "delete-pattern"
-# options = { patterns = ["*.pyc", "*.obj", "*.tmp"], recycle = true }
+# options = { patterns = ["*.pyc", "*.obj", "*.tmp"] }
 
 # ----------------------------------------------------------------- Send To
 #

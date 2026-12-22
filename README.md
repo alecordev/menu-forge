@@ -7,7 +7,7 @@ TOML file to configure it, and a plugin API to extend it.
 
 - **Scriptable.** Every menu action is also `menuforge <command> ...` with `--dry-run` and `--json`.
 - **Safe by default.** Dry-run preview before destructive actions, no silent overwrites,
-  `menuforge undo` for renames and moves.
+  `menuforge undo` for renames and moves, `menuforge doctor` to find and fix problems.
 - **Fast.** `scandir`-based traversal, parallel I/O, lazy imports (running one command loads one module).
 - **Configurable.** The whole menu (submenus, separators, presets, per-file-type visibility,
   custom programs) is a TOML file.
@@ -34,6 +34,7 @@ menuforge shell uninstall            # removes it again
 menuforge uninstall                  # removes the menu, Send To shortcuts and off-switches
 menuforge shell status               # what is installed, and whether it matches the config
 menuforge shell restore              # undo the last change to the menu
+menuforge doctor                     # check everything and say how to fix what is wrong
 menuforge shell try                  # show the menu until you press Enter, then put everything back
 ```
 
@@ -59,7 +60,8 @@ menuforge undo
 
 Options shared by every file command: `-n/--dry-run`, `-y/--yes`, `--json`, `-q/--quiet`,
 `--workers N`, `--config PATH`. Wildcards in paths are expanded by MenuForge itself.
-Exit codes: `0` success, `1` some items failed, `2` bad usage or configuration, `130` cancelled.
+Exit codes: `0` success, `1` some items failed, `2` bad usage or configuration, or a question
+that needed `--yes` in a script, `130` cancelled (also when you answer a question with no).
 
 ## Commands
 
@@ -73,7 +75,7 @@ Exit codes: `0` success, `1` some items failed, `2` bad usage or configuration, 
 | | `duplicate` | Copy items next to themselves |
 | | `sync` | Update, mirror or two-way sync of two folders (compare by time, size or hash) |
 | Delete | `delete-permanent` | Delete without the Recycle Bin |
-| | `delete-pattern` | Recursively delete files matching wildcards |
+| | `delete-pattern` | Recursively delete files matching wildcards (to the Recycle Bin; `--no-recycle` deletes for good) |
 | | `delete-empty` | Delete empty folders (optionally ignoring `Thumbs.db` and friends) |
 | | `delete-locked` | Delete files in use; names the locking process, can schedule for reboot |
 | | `shred` | Overwrite then delete |
@@ -113,7 +115,10 @@ Exit codes: `0` success, `1` some items failed, `2` bad usage or configuration, 
   Animated and multi-page images are refused rather than flattened to one frame.
 - `find-replace`: an empty `--replace` only searches. To remove matches use
   `--delete-matches`. `--backup` never replaces an existing `.bak` and skips `.bak` files.
-- `sync --mode mirror` deletes nothing if any part of the source could not be read.
+- `sync --mode mirror` deletes nothing if any part of the source could not be read. Add
+  `--recycle` to send what it removes to the Recycle Bin (the default menu entry does).
+- The Recycle Bin exists only on fixed drives. On network folders and USB sticks a command that
+  should use it stops before changing anything; `--no-recycle` deletes permanently instead.
 - `split` refuses to write over part files that already exist (`--overwrite` replaces the
   whole old set). `join --delete-parts` deletes parts only after a manifest-verified join.
 - `shred` refuses files that have other hard links, and removes links instead of
@@ -170,6 +175,7 @@ id = "rename"
 command = "rename"
 
 [[menu]]
+id = "copy-as"              # optional, but keeps it switched off if you rename it
 title = "Copy as"           # a submenu
   [[menu.items]]
   id = "copy-name"
@@ -184,7 +190,7 @@ separator = true
 id = "clean-build"
 title = "Clean build artifacts"
 command = "delete-pattern"
-options = { patterns = ["*.pyc", "*.obj"], recycle = true }
+options = { patterns = ["*.pyc", "*.obj"] }
 
 [[menu]]                    # ...and `exec` runs any program
 id = "to-mp3"
@@ -213,13 +219,17 @@ the file:
 
 ```
 menuforge config list                      # every entry and submenu with its reference
-menuforge config disable shred "@tools"    # an entry by id, a whole submenu by @title
+menuforge config disable shred "@tools"    # an entry by id, a whole submenu by @id
 menuforge config enable shred
 menuforge shell install                    # apply to Explorer
 ```
 
 An entry that is switched off does not run, even if Explorer still shows it because
 `shell install` has not been run yet.
+
+A submenu without an `id` goes by its title (`"@my-tools"` for "My tools"), so renaming it
+switches it on again; `config list`, `config validate`, `shell install` and `doctor` then say
+so. Give it an `id` and the title no longer matters.
 
 The switched-off references are kept in `menuforge.state.json` next to the config file; your
 TOML is never rewritten. This also works with the built-in default menu, before you have
@@ -284,7 +294,8 @@ Every one of those changes is backed up first, and can be rolled back:
 - `sendto sync` never replaces or removes a shortcut it did not create, copies each shortcut
   it replaces or removes to the backups folder first, and puts the folder back if it fails.
 - `config init --force` keeps the previous file as `menuforge.toml.<time>.bak`.
-- The 40 most recent registry backups are kept.
+- The 40 most recent registry backups are kept, and the 40 most recent Send To copies. The
+  launcher's log starts anew at about 1 MB and keeps one old file.
 
 Empty parent keys created on the way to MenuForge's own (for example
 `HKCU\Software\Classes\Drive\shell`) are left in place after an uninstall or restore: they
@@ -315,12 +326,24 @@ anything locked. They do not reach other PCs that work on the same network folde
 ### What cannot be undone
 
 Permanent deletion, `shred`, files replaced by `--conflict overwrite` or `sync`, `sync --mode mirror`
-deletions, and `find-replace` without `--backup`. Commands that delete in bulk ask first (`--yes`
+deletions without `--recycle`, and `find-replace` without `--backup`. Commands that delete in bulk ask first (`--yes`
 skips the question), and mirroring from an empty source is refused.
 
 Two commands change the whole PC, on your explicit request and with administrator rights, and
 are not covered by `uninstall` or `shell restore`: `regsvr` (reverse it with `--unregister`) and
 `delete-locked --on-reboot` (MenuForge cannot cancel a scheduled deletion).
+
+## Checking that all is well
+
+```
+menuforge doctor                     # add --json for scripts
+menuforge doctor D:\Photos           # also look for files left by interrupted runs
+```
+
+Checks the configuration, the programs it names, whether the installed menu and "Send to"
+shortcuts match it and start a program that exists, the backups, and interrupted runs. Each
+problem comes with the command that fixes it. It changes nothing, and exits with `1` if there is
+a problem.
 
 ## Other programs' menu entries
 
@@ -386,8 +409,11 @@ Plugins are ordinary Python code running with your privileges: only load ones yo
 ## Limitations
 
 - `delete-pattern`, `delete-empty`, `delete-locked`, `dedupe --action delete` and
-  `sync --mode mirror` need `--yes` in scripts; without it they delete nothing.
-
+  `sync --mode mirror` need `--yes` in scripts; without it they delete nothing and exit with `2`.
+- If the Recycle Bin is turned off, or an item is too big for it, Windows itself asks before
+  deleting for good. Use `--no-recycle` in unattended scripts where that can happen.
+- "Send to" shortcuts cannot be created if the program is in a folder whose name has characters
+  outside the PC's own code page (for example Chinese on a Western PC).
 - Windows 11: classic context menu only (see above).
 - Explorer starts one process per selected item for registry-based entries; MenuForge merges
   them into one run after a short settle time (`debounce_ms`).
@@ -395,8 +421,9 @@ Plugins are ordinary Python code running with your privileges: only load ones yo
 - `mail` opens an `.eml` draft; web-mail users have to import the file.
 - `undo` keeps items whose drive is missing (unplugged, offline) for a later `undo`.
 - `undo` covers renames, moves and created folders, not deletions or content changes. A
-  file replaced by `--conflict overwrite` is not brought back, and the record of a run is
-  written when the run ends, so a run that is killed half-way cannot be undone.
+  file replaced by `--conflict overwrite` is not brought back. A run that was killed can be
+  undone too, except possibly the one item it was working on; after a power cut the last few
+  items may be missing from the record.
 - Template filters cannot contain `|`, `{` or `}`, so `{name|regex:...}` is limited to
   patterns without alternation or `{n}` quantifiers.
 - Relative `plugin_paths` are relative to the config file. Plugins are ordinary Python code

@@ -29,7 +29,7 @@ from menuforge.errors import CommandError
 from menuforge.shell.registry import REG_DWORD, REG_SZ, RegistryBackend, Tree
 
 FORMAT = 1
-KEEP = 40  # backups kept; older ones are pruned
+KEEP = 40  # backups kept, of the registry and of Send To each; older ones are pruned
 _HIVES = {"HKCU": "HKEY_CURRENT_USER", "HKCR": "HKEY_CLASSES_ROOT", "HKLM": "HKEY_LOCAL_MACHINE"}
 _REG_EXPAND_SZ, _REG_MULTI_SZ, _REG_QWORD = 2, 7, 11
 _STAMP = "%Y%m%d-%H%M%S-%f"
@@ -61,6 +61,10 @@ def backups_dir() -> Path:
 
 def stamp() -> str:
     return dt.datetime.now().strftime(_STAMP)
+
+
+def is_stamped(path: Path) -> bool:
+    return _STAMPED.match(path.name) is not None
 
 
 def _next_stamp() -> str:

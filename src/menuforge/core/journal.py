@@ -1,42 +1,105 @@
-"""Undo journal: every move/rename/mkdir of a run is recorded as one batch."""
+"""Undo journal: every move/rename/mkdir of a run is recorded as one batch.
+
+A batch is written while the run goes on (``<time>-<command>.live``) and gets its final
+name (``.jsonl``) when the run ends. So a run that is killed can still be undone. The
+running command keeps its file open, which is how others tell a run that is still going
+from one that died: no process ids, nothing to clean up after a crash.
+"""
 
 import contextlib
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
+from typing import BinaryIO
 
 from menuforge.core import lock
 from menuforge.core.util import is_cross_volume, move_across, rename_new
 
+_LIVE = ".live"
+
 
 class Journal:
-    """Collects reversible operations for one command run."""
+    """Records the reversible operations of one command run, each as it happens."""
 
     def __init__(self, directory: Path, label: str, keep: int = 50) -> None:
         self._directory = directory
         self._label = label
         self._keep = keep
-        self._ops: list[dict[str, str]] = []
+        self._file: BinaryIO | None = None
+        self._path = directory
         self._lock = threading.Lock()
+        self.problem = ""  # why the rest of the run could not be recorded
 
     def record(self, op: str, src: str, dst: str = "") -> None:
+        """Call right after the operation. Never raises: the operation did succeed."""
+        line = (json.dumps({"op": op, "src": src, "dst": dst}) + "\n").encode("ascii")
         with self._lock:
-            self._ops.append({"op": op, "src": src, "dst": dst})
+            if self.problem:
+                return
+            try:
+                if self._file is None:
+                    self._file = self._open()
+                # Unbuffered, so it is out of this process even if that is killed next.
+                if self._file.write(line) != len(line):
+                    raise OSError("disk full")
+            except OSError as exc:
+                self.problem = exc.strerror or str(exc)
+
+    def _open(self) -> BinaryIO:
+        self._directory.mkdir(parents=True, exist_ok=True)
+        while True:
+            self._path = self._directory / f"{time.time_ns()}-{self._label}{_LIVE}"
+            with contextlib.suppress(FileExistsError):  # another run in the same instant
+                fh = open(self._path, "xb", buffering=0)  # noqa: SIM115 - open until close()
+                _mark_in_use(fh)
+                return fh
 
     def close(self) -> Path | None:
-        """Persist the batch. Returns the file written, or None if nothing to undo."""
-        if not self._ops:
-            return None
-        self._directory.mkdir(parents=True, exist_ok=True)
-        path = self._directory / f"{time.time_ns()}-{self._label}.jsonl"
-        _write(path, self._ops)
-        self._ops = []
+        """Finish the batch. Returns its file, or None if there is nothing to undo."""
+        with self._lock:
+            if self._file is None:
+                return None
+            self._file.close()
+            self._file = None
+            path = self._path
+            # Named after the end of the run: "last" means finished last. If renaming
+            # fails, the batch simply counts as one of an interrupted run.
+            with contextlib.suppress(OSError):
+                while path.suffix == _LIVE:
+                    final = self._directory / f"{time.time_ns()}-{self._label}.jsonl"
+                    with contextlib.suppress(FileExistsError):
+                        rename_new(path, final)
+                        path = final
         for old in batches(self._directory)[: -max(self._keep, 1)]:
             with contextlib.suppress(OSError):
                 old.unlink()
         return path
+
+
+def _mark_in_use(fh: BinaryIO) -> None:
+    """Windows needs no mark: a file that Python has open cannot be renamed there."""
+    if sys.platform != "win32":
+        import fcntl
+
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _in_use(path: Path) -> bool:
+    """Whether the run that writes this batch is still going. Changes nothing."""
+    try:
+        if sys.platform == "win32":
+            os.rename(path, path)
+        else:
+            import fcntl
+
+            with open(path, "rb") as fh:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    return False
 
 
 def _write(path: Path, ops: list[dict[str, str]]) -> None:
@@ -49,10 +112,24 @@ def _write(path: Path, ops: list[dict[str, str]]) -> None:
 
 
 def batches(directory: Path) -> list[Path]:
-    """Journal files, oldest first."""
-    if not directory.is_dir():
-        return []
-    return sorted(directory.glob("*.jsonl"), key=lambda p: p.name)
+    """Batches that can be undone, oldest first. Includes those of interrupted runs, but
+    not of a run that is still going."""
+    found: list[tuple[int, str, Path]] = []
+    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+        for path in directory.iterdir():
+            if path.suffix == ".jsonl":
+                started = path.name.split("-", 1)[0]
+                found.append((int(started) if started.isdecimal() else 0, path.name, path))
+            elif path.suffix == _LIVE and not _in_use(path):
+                with contextlib.suppress(FileNotFoundError):
+                    # Its name says when it started; what counts is when it was last active.
+                    found.append((path.stat().st_mtime_ns, path.name, path))
+    return [path for _when, _name, path in sorted(found)]
+
+
+def interrupted(batch: Path) -> bool:
+    """True for the batch of a run that was killed before it finished."""
+    return batch.suffix == _LIVE
 
 
 def _read(path: Path) -> list[dict[str, str]]:

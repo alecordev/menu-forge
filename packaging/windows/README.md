@@ -34,6 +34,7 @@ its own kind, so rebuild both if you use both. They also use separate `build\` f
 | `entry.py` | Start-up script: picks the CLI or the launcher from the program's file name |
 | `build.ps1` | Runs PyInstaller with the right switches, then the smoke test |
 | `smoke.py` | Checks a built `menuforge.exe` (`python smoke.py path\to\menuforge.exe`) |
+| [`CHECKLIST.md`](CHECKLIST.md) | What only a person can check: ten minutes of clicking in Explorer |
 
 ## What you get
 
@@ -42,7 +43,7 @@ Start-up is the median of seven runs; expect it to vary by a few hundredths of a
 
 | Build | Size | Files | Start-up (`--version`) |
 |---|---|---|---|
-| Folder (default) | 44.9 MB | 240 | 0.11 s |
+| Folder (default) | 45.0 MB | 240 | 0.11 s |
 | Folder, `-Lean` (earlier build) | 29.9 MB | 221 | 0.10 s |
 | Folder, `-Small` (earlier build) | 22.2 MB | not counted | not measured |
 | `-OneFile -Lean` | 11.3 MB per program | 2 | 1.00 s |
@@ -140,4 +141,4 @@ These are deliberate; change them in `menuforge.spec` if your needs differ.
   encrypt/decrypt round trip).
   `-Lean` and `-Small` folder builds passed with an earlier version and were not rebuilt since.
   **Not verified:** `menuforgew.exe` started by Explorer, and the Tk dialogs in the built
-  form; check those by hand after `shell install`.
+  form; check those by hand with [CHECKLIST.md](CHECKLIST.md).

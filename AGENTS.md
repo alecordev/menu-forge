@@ -53,7 +53,7 @@ this file) updated when behaviour or contracts changed.
 
 ```
 src/menuforge/
-  cli.py                 CLI. Reserved words: commands help shell sendto apps config undo uninstall
+  cli.py                 CLI. Reserved words: commands help shell sendto apps config undo doctor uninstall
   errors.py              MenuForgeError hierarchy (messages are shown to users verbatim)
   core/
     options.py           opt() + schema(): one declaration drives CLI flags, GUI form, config validation
@@ -64,7 +64,7 @@ src/menuforge/
     programs.py          finds programs without looking in the current folder
     walk.py              os.scandir traversal, Matcher (glob include/exclude)
     parallel.py          pmap(): bounded, lazy thread-pool map
-    journal.py           undo journal
+    journal.py           undo journal, written while the run goes on
     template.py          {variable|filter} expansion for custom commands
     winapi.py            ALL ctypes / Win32 calls live here and nowhere else
     clipboard.py paths.py util.py
@@ -78,6 +78,7 @@ src/menuforge/
     launcher.py          what Explorer runs; merges per-file processes into one selection
     backup.py            capture/save/restore of registry state; guarded() = backup + rollback
     sendto.py apps.py    "Send to" shortcuts; other programs' menu commands
+    doctor.py            `doctor`: read-only checks, each with its fix
     removal.py           `uninstall`: finds and removes everything above, without the config
   ui/
     prompt.py            Prompter protocol, ConsolePrompter, NullPrompter
@@ -122,7 +123,9 @@ violates one is a bug even if tests pass.
    after the check survives, and a killed run never leaves half a file under a real name.
    Anything that decides first and acts later (`sync`, `dedupe`, `find-replace`) re-checks right
    before acting (`check=` on `copy`/`delete`, `util.check_unchanged`). Every bulk delete asks
-   through `ctx.confirm`, and nothing is mirrored from an empty source.
+   through `ctx.confirm`, and nothing is mirrored from an empty source. A question nobody
+   confirmed sets `report.unconfirmed`, and the CLI must not exit with 0 then.
+   A command that recycles calls `ctx.require_recycle_bin` first: elsewhere Windows deletes for good.
 5. **Everything the user should know goes in `ctx.report`**, not `print`. Structured
    results go in `ctx.report.data` (it becomes the `--json` output; treat keys as API).
 6. **User interaction only via `ctx.prompter`; clipboard only via `ctx.clipboard`.**
@@ -159,14 +162,16 @@ violates one is a bug even if tests pass.
     releases only its own, claims each item through an exclusive `.claim` marker, and
     discards items older than its own click. Followers never load config or open windows.
     Do not "simplify" any of this without the multi-process test staying green.
-12. **Menu entry ids are stable identifiers.** They compare case-insensitively. The registry stores the id; the launcher
+12. **Menu entry ids are stable identifiers**, of submenus too (every one in `default.toml`
+    has one). They compare case-insensitively. The registry stores the id; the launcher
     resolves it against the current config at click time, and refuses an entry that is
     switched off. Never derive ids from position.
 13. **Keep start-up cheap.** `commands/__init__.py` contains no imports. `shell/launcher.py`
     imports Tk, config and command modules only after it has become the leader. Optional
     and heavy modules are imported inside functions.
 14. **On-disk formats are versioned contracts**: the `MFENC1` encryption container, the
-    `.mfsplit.json` manifest, the journal JSONL, checksum lists (GNU `hash *name`), and
+    `.mfsplit.json` manifest, the journal JSONL (`.live` while its run holds it open, and after
+    a crash; `.jsonl` once finished), checksum lists (GNU `hash *name`), and
     registry backups (`backups/*.json`, `format: 1`), and
     the entry on/off state (`<config>.state.json`: `{"disabled": [refs]}`, written only by
     `config enable|disable`; the user's TOML is never rewritten by the program).
@@ -201,6 +206,8 @@ moving and overwriting files; treat that accordingly.
   `apps disable|enable`, do not write the registry, the real clipboard, the Recycle
   Bin or the Send To folder. Use `MemoryRegistry`, `MemoryClipboard`, `NullPrompter` and
   monkeypatching instead. `menuforge shell plan` is safe: it only prints.
+- **Tests never reach the real Recycle Bin:** the autouse `recycle_bin` fixture replaces it. A test
+  that starts a subprocess is not covered by it, so never recycle from one.
 - **`-m system` tests are opt-in** and need the owner's go-ahead: they open windows,
   use the real clipboard, write a scratch key under `HKCU\Software` and recycle one file.
   The default `pytest` run must stay hermetic; never remove the `not system` default.

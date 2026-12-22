@@ -30,6 +30,18 @@ def _print(text: str = "", *, err: bool = False) -> None:
         print(text.encode(encoding, "replace").decode(encoding), file=stream)
 
 
+def _warn_stale(config: Any) -> None:
+    from menuforge.config.model import stale_refs
+
+    if stale := stale_refs(config):
+        _print(
+            f"warning: switched off, but no longer in the configuration: {', '.join(stale)}. If "
+            "that is a submenu you renamed, it shows again: switch it off under its new name, "
+            "and give it an 'id' so that this cannot happen",
+            err=True,
+        )
+
+
 def _load(path: Path | None) -> Any:
     from menuforge.config.model import load
 
@@ -149,7 +161,13 @@ def run_command(name: str, argv: list[str]) -> int:
                     _print(f"! {entry.action} {entry.path}  {entry.detail}", err=True)
         elif report.entries:
             _print(report.render())
-    return EXIT_FAILED if report.failed else EXIT_OK
+    if report.unconfirmed and not prompter.interactive:
+        # A script must not take "nobody could be asked" for "done".
+        _print(f"error: {name}: not confirmed, so not done. Add --yes to go ahead", err=True)
+        return EXIT_USAGE
+    if report.failed:
+        return EXIT_FAILED
+    return EXIT_CANCELLED if report.unconfirmed else EXIT_OK
 
 
 # ---------------------------------------------------------------- management
@@ -261,6 +279,7 @@ def cmd_shell(argv: list[str]) -> int:
             raise ConfigError("configuration has problems:\n  " + "\n  ".join(problems))
         count = menu.install(config, backend)
         winapi.notify_shell_changed()
+        _warn_stale(config)
         _print(f"Context menu installed ({count} registry keys).")
         _print("On Windows 11 it appears under 'Show more options' (Shift+F10).")
     elif args.action == "try":
@@ -431,6 +450,7 @@ def cmd_config(argv: list[str]) -> int:
             raise OptionError(
                 f"config {args.action}: give one or more references from 'menuforge config list'"
             )
+        _warn_stale(model.load(args.config))  # the change forgets them, so say it now
         changed = model.set_enabled(args.config, args.refs, args.action == "enable")
         _print(f"{'Enabled' if args.action == 'enable' else 'Disabled'}: {', '.join(changed)}")
         if args.action == "enable":
@@ -439,7 +459,9 @@ def cmd_config(argv: list[str]) -> int:
                 _print(f"Still hidden, because a submenu around it is off: {', '.join(hidden)}")
         _print("Run 'menuforge shell install' (and 'sendto sync') to update Explorer.")
     elif args.action == "list":
-        for ref, entry, shown in model.refs(model.load(args.config)):
+        config = model.load(args.config)
+        _warn_stale(config)
+        for ref, entry, shown in model.refs(config):
             title = f"{entry.title} >" if entry.is_submenu else (entry.title or entry.command)
             _print(f"{'on ' if shown else 'OFF'}  {ref:<32} {title}")
     elif args.action == "path":
@@ -476,6 +498,7 @@ def cmd_config(argv: list[str]) -> int:
         if args.action == "validate":
             if problems := model.validate_commands(config):
                 raise ConfigError("configuration has problems:\n  " + "\n  ".join(problems))
+            _warn_stale(config)
             source = config.source or "built-in default"
             _print(f"OK: {sum(1 for _ in config.entries())} entries ({source})")
         else:
@@ -511,7 +534,7 @@ def cmd_undo(argv: list[str]) -> int:
     directory = paths.state_dir() / "journal"
     if args.list:
         for batch in journal.batches(directory):
-            _print(batch.stem)
+            _print(batch.stem + ("  (interrupted run)" if journal.interrupted(batch) else ""))
         return EXIT_OK
     label, done, problems = journal.undo_last(directory, dry_run=args.dry_run)
     if not label:
@@ -594,6 +617,45 @@ def cmd_uninstall(argv: list[str]) -> int:
     return EXIT_OK
 
 
+def cmd_doctor(argv: list[str]) -> int:
+    import dataclasses
+
+    from menuforge.shell import doctor
+    from menuforge.shell.registry import WinRegistry
+
+    parser = argparse.ArgumentParser(
+        prog="menuforge doctor",
+        description="Check the configuration, the menu, Send To, program paths, backups and "
+        "leftovers of interrupted runs, and say how to fix what is wrong. Changes nothing. "
+        "Exit code 1 if there is a problem.",
+    )
+    parser.add_argument(
+        "folders", nargs="*", type=Path, help="Also search these folders for leftover files"
+    )
+    parser.add_argument("--json", action="store_true", help="Print the result as JSON")
+    parser.add_argument("--config", type=Path, default=None)
+    args = parser.parse_args(argv)
+    for folder in args.folders:
+        if not folder.is_dir():
+            raise OptionError(f"doctor: not a folder: {folder}")
+    found = doctor.examine(args.config, WinRegistry, [f.absolute() for f in args.folders])
+    problems = sum(finding.status == "problem" for finding in found)
+    if args.json:
+        _print(json.dumps([dataclasses.asdict(finding) for finding in found], indent=2))
+    else:
+        for finding in found:
+            mark = {"ok": "ok     ", "note": "note   ", "problem": "PROBLEM"}[finding.status]
+            _print(f"{mark}  {finding.area:<13} {finding.text}")
+            if finding.fix:
+                _print(
+                    f"{'':24}fix: {finding.fix}"
+                    if finding.status == "problem"
+                    else f"{'':24}{finding.fix}"
+                )
+        _print(f"\n{problems} problem(s) found." if problems else "\nNo problems found.")
+    return EXIT_FAILED if problems else EXIT_OK
+
+
 MANAGEMENT: dict[str, Callable[[list[str]], int]] = {
     "commands": cmd_commands,
     "help": cmd_help,
@@ -602,6 +664,7 @@ MANAGEMENT: dict[str, Callable[[list[str]], int]] = {
     "apps": cmd_apps,
     "config": cmd_config,
     "undo": cmd_undo,
+    "doctor": cmd_doctor,
     "uninstall": cmd_uninstall,
 }
 
@@ -620,6 +683,7 @@ Usage:
   menuforge config path|init|edit|validate|show|default
   menuforge config list|enable|disable [ref...]   switch menu entries on and off
   menuforge undo [--dry-run] [--list]         revert the last rename/move batch
+  menuforge doctor [folders...]               find problems and how to fix them
   menuforge uninstall [--dry-run] [--yes]     take back every change made to Windows
 
 Options for every file command:

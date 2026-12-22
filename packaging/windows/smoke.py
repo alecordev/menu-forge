@@ -6,8 +6,8 @@ Usage:  python smoke.py path\\to\\menuforge.exe [--extras]
 
 Everything happens inside a temporary folder that is also MENUFORGE_HOME, so the
 build under test never sees the real configuration or user files. `shell plan` only
-prints. `uninstall --dry-run` reads the real per-user registry and Send To folder, which
-proves the registry code works in the built program; nothing is written or removed.
+prints. `doctor` and `uninstall --dry-run` read the real per-user registry and Send To folder, which
+prove the registry code works in the built program; nothing is written or removed.
 """
 
 import json
@@ -89,6 +89,23 @@ def main() -> int:
         run("config", "disable", "shred")  # takes the settings lock
         assert "OFF  shred" in run("config", "list")
         run("undo", "--list")
+        # Reads the real registry and Send To folder, so what it finds depends on this PC:
+        # what counts is that every check ran.
+        doctor = subprocess.run(
+            [str(exe), "doctor", "--json", str(work)],
+            cwd=work, env=env, capture_output=True, text=True, timeout=120,
+        )  # fmt: skip
+        assert doctor.returncode in (0, 1), doctor.stderr
+        found = json.loads(doctor.stdout)
+        assert {"config", "menu", "backups", "leftovers"} <= {f["area"] for f in found}, found
+        assert not any("could not be checked" in f["text"] for f in found), found
+        (work / "folder" / "junk.tmp").write_bytes(b"x")
+        refused = subprocess.run(
+            [str(exe), "delete-pattern", "folder", "--patterns", "*.tmp"],
+            cwd=work, env=env, capture_output=True, text=True, timeout=120,
+            stdin=subprocess.DEVNULL,
+        )  # fmt: skip
+        assert refused.returncode == 2 and (work / "folder" / "junk.tmp").exists(), refused
         planned = run("uninstall", "--dry-run")
         assert "Would remove" in planned or "Nothing to remove" in planned, planned
         if extras:

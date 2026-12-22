@@ -242,6 +242,18 @@ class _SHFILEOPSTRUCTW(ctypes.Structure):
     )
 
 
+def has_recycle_bin(path: str) -> bool:
+    """Only fixed drives have one; network shares and USB sticks do not."""
+    kernel32 = _dll("kernel32")
+    kernel32.GetVolumePathNameW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
+    kernel32.GetDriveTypeW.argtypes = [wt.LPCWSTR]
+    kernel32.GetDriveTypeW.restype = wt.UINT
+    root = ctypes.create_unicode_buffer(32768)
+    if not kernel32.GetVolumePathNameW(os.path.abspath(path), root, len(root)):
+        return False
+    return bool(kernel32.GetDriveTypeW(root.value) == 3)  # DRIVE_FIXED
+
+
 def recycle(path: str) -> None:
     """Send a file or folder to the Recycle Bin."""
     shell32 = _dll("shell32")

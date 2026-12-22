@@ -1,0 +1,80 @@
+# Manual check in Explorer (about 10 minutes)
+
+The automated tests cannot click in Explorer, open the built programs' dialogs or answer an
+administrator prompt. This list covers exactly those. Do it once per build you want to rely on.
+
+It uses only a new folder in your temp folder, and `shell try`, which puts the registry back
+when you press Enter. **During the trial the menu is real: use it only on the test folder.**
+
+Stop at the first step that fails and note the step number, what you saw, and the last lines of
+`%LOCALAPPDATA%\menuforge\launcher.log`.
+
+## Prepare
+
+In PowerShell, from the project folder:
+
+```powershell
+$mf = (Resolve-Path 'packaging\windows\dist\menuforge\menuforge.exe').Path
+$t = Join-Path $env:TEMP "menuforge-check-$(Get-Date -Format HHmmss)"
+New-Item -ItemType Directory "$t\files", "$t\source", "$t\target" | Out-Null
+1..20 | ForEach-Object { Set-Content "$t\files\note $_.txt" "file $_" }
+Set-Content "$t\files\old.tmp" 'delete me'
+Set-Content "$t\source\keep.txt" 'keep'
+Set-Content "$t\target\extra.txt" 'extra'
+& $mf doctor
+explorer $t
+& $mf shell try
+```
+
+The last command waits until you press Enter in this window. Leave it open.
+
+- [ ] **1.** `doctor` ends with "No problems found."
+- [ ] **2.** `shell try` says the menu is live and waits.
+
+On Windows 11 every step below starts with *Show more options* (or Shift+F10).
+
+## The menu
+
+- [ ] **3.** Right-click `files\note 1.txt`: there is one **MenuForge** entry, its submenus open,
+      and Tools > *Register DLL* is not offered for a `.txt` file.
+- [ ] **4.** **Copy path**, then paste somewhere: the full path. No console window flashes.
+- [ ] **5.** Shift+right-click the empty area of the `files` folder: **Terminal here** and
+      **Terminal here (administrator)** are both there. Without Shift, only the first.
+
+## Many files at once
+
+- [ ] **6.** Select all 20 notes and choose **Advanced rename...**. **One** dialog opens, not 20.
+- [ ] **7.** Enter the rule `prefix:x_`. The preview lists 20 files. Apply: all 20 are renamed.
+- [ ] **8.** In a second PowerShell window go to the project folder and run
+      `packaging\windows\dist\menuforge\menuforge.exe undo`: all 20 have their old names again.
+- [ ] **9.** Do step 6 again, but cancel the dialog. Nothing changes.
+
+## Deleting, with the Recycle Bin
+
+- [ ] **10.** Right-click the `files` folder, Folder > **Delete files by pattern...**, pattern
+      `*.tmp`. The recycle box is ticked, and the preview lists only `old.tmp`. Apply: the file is
+      in the Recycle Bin.
+- [ ] **11.** Right-click `source`, Organize > **Synchronize folders...**, target the `target`
+      folder, mode `mirror`. The preview shows `keep.txt` copied and `extra.txt` going to the
+      Recycle Bin. Apply, and check both.
+
+## Administrator prompt
+
+- [ ] **12.** Shift+right-click the empty area of `files`, **Terminal here (administrator)**.
+      Windows asks for permission and names Windows PowerShell, Windows Terminal or the shell you
+      chose, never a program from the test folder. Answer **No**: nothing opens, and MenuForge
+      says so or stays quiet, but does not crash.
+- [ ] **13.** Again, answer **Yes**: an elevated terminal opens in the `files` folder. Close it.
+
+## Clean up
+
+- [ ] **14.** Press Enter in the first window: "Trial over". Right-click a file: MenuForge is gone
+      (or your previous menu is back).
+- [ ] **15.** `& $mf doctor "$t"` reports no leftovers.
+
+Then delete the `menuforge-check-...` folder and empty those two files from the Recycle Bin.
+
+## Optional: "Send to"
+
+Only if you use `[[sendto]]` entries: run `sendto sync`, use one entry on two selected files, and
+check that both were handled in one run. `menuforge uninstall` removes the shortcuts again.

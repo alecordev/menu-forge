@@ -32,8 +32,8 @@ def _full_hash(path: str) -> str:
 class DedupeOptions:
     action: str = opt(
         "report",
-        choices=("report", "delete", "recycle", "hardlink"),
-        help="What to do with the extra copies",
+        choices=("report", "recycle", "hardlink", "delete"),
+        help="What to do with the extra copies (delete: permanently)",
     )
     keep: str = opt(
         "oldest", choices=("oldest", "newest", "shortest-path"), help="Which copy to keep"
@@ -98,6 +98,8 @@ class Dedupe(Command):
 
         action = opts.action
         count = sum(len(group) - 1 for group in groups)
+        if action == "recycle" and count:
+            ctx.require_recycle_bin(ctx.selection)
         if action == "delete" and count and not ctx.confirm(f"Delete {count} duplicate file(s)?"):
             action = "report"
         wasted = 0

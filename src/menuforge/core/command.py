@@ -70,3 +70,9 @@ class Command(ABC):
         finally:
             if ctx.journal:
                 ctx.journal.close()
+                if ctx.journal.problem:
+                    ctx.report.error(
+                        "undo",
+                        self.name,
+                        f"does not cover all of this run, recording failed: {ctx.journal.problem}",
+                    )

@@ -264,6 +264,15 @@ def parse(data: Mapping[str, Any], source: Path | None = None) -> Config:
                 f"'{entry.command}'); give one of them an explicit 'id'"
             )
         seen[key] = entry.command
+    submenus: set[str] = set()
+    for entry in (e for top in config.menu for e in top.walk() if e.is_submenu and e.id):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", entry.id):
+            raise ConfigError(
+                f"submenu id {entry.id!r}: use only letters, digits, '-', '_' and '.'"
+            )
+        if entry.id.lower() in submenus:
+            raise ConfigError(f"duplicate submenu id '{entry.id}'; each submenu needs its own")
+        submenus.add(entry.id.lower())
     return config
 
 
@@ -294,7 +303,7 @@ def load(path: Path | None = None, *, state: bool = True) -> Config:
         raise ConfigError(f"config file not found: {path}")
     else:
         config = parse(tomllib.loads(default_text()))
-    if state and (disabled := read_disabled(config.source)):
+    if state and (disabled := _disabled(config)):
         for ref, entry, _visible in refs(config):
             if ref.lower() in disabled:
                 entry.enabled = False
@@ -315,23 +324,49 @@ def state_path(source: Path | None) -> Path:
 
 def refs(config: Config) -> Iterator[tuple[str, MenuEntry, bool]]:
     """(ref, entry, shown) for everything that can be switched: a command entry is
-    referred to by its id, a submenu by '@' + its title slug (nested: '@tools/extra')."""
+    referred to by its id, a submenu by '@' + its id. A submenu without an id goes by its
+    title instead (nested: '@tools/extra'), so renaming it gives it a new ref."""
+    for ref, _by_title, entry, shown in _refs(config):
+        yield ref, entry, shown
+
+
+def _refs(config: Config) -> Iterator[tuple[str, str, MenuEntry, bool]]:
+    """Like ``refs``, plus the ref a submenu has when ids are ignored."""
 
     def walk(
-        entries: list[MenuEntry], prefix: str, shown: bool
-    ) -> Iterator[tuple[str, MenuEntry, bool]]:
+        entries: list[MenuEntry], prefix: str, titles: str, shown: bool
+    ) -> Iterator[tuple[str, str, MenuEntry, bool]]:
         for entry in entries:
             if entry.separator:
                 continue
+            on = shown and entry.enabled
             if entry.is_submenu:
-                ref = prefix + slug(entry.title)
-                yield ref, entry, shown and entry.enabled
-                yield from walk(entry.items, ref + "/", shown and entry.enabled)
+                by_title = titles + slug(entry.title)
+                ref = f"@{entry.id}" if entry.id else prefix + slug(entry.title)
+                yield ref, by_title, entry, on
+                yield from walk(entry.items, ref + "/", by_title + "/", on)
             else:
-                yield entry.id, entry, shown and entry.enabled
+                yield entry.id, entry.id, entry, on
 
-    yield from walk(config.menu, "@", True)
-    yield from walk(config.sendto, "@sendto/", True)
+    yield from walk(config.menu, "@", "@", True)
+    yield from walk(config.sendto, "@sendto/", "@sendto/", True)
+
+
+def _disabled(config: Config) -> set[str]:
+    """The switched-off refs. One that was saved before its submenu had an id is
+    translated, so that giving a submenu an id does not switch it on again."""
+    listed = read_disabled(config.source)
+    if not listed:
+        return listed
+    rows = [(ref.lower(), by_title.lower()) for ref, by_title, _entry, _shown in _refs(config)]
+    current = {ref for ref, _by_title in rows}
+    translate = {by_title: ref for ref, by_title in rows if by_title not in current}
+    return {translate.get(ref, ref) for ref in listed}
+
+
+def stale_refs(config: Config) -> list[str]:
+    """Switched-off refs that no longer name anything: deleted, or a renamed submenu."""
+    return sorted(_disabled(config) - {ref.lower() for ref, _entry, _shown in refs(config)})
 
 
 def read_disabled(source: Path | None) -> set[str]:
@@ -358,7 +393,7 @@ def set_enabled(path: Path | None, wanted: list[str], enabled: bool) -> list[str
     config = load(path, state=False)
     known = {ref.lower(): (ref, entry) for ref, entry, _shown in refs(config)}
     uses = Counter(ref.lower() for ref, _entry, _shown in refs(config))
-    disabled = read_disabled(config.source) & set(known)  # forget entries that are gone
+    disabled = _disabled(config) & set(known)  # forget entries that are gone
     changed = []
     for raw in wanted:
         key = raw.lower()

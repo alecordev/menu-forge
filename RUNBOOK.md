@@ -85,10 +85,12 @@ Options every command accepts:
 | `-q`, `--quiet` | Print only problems |
 | `--config PATH` | Use this config file for this one run |
 
-Exit codes: `0` done, `1` some items failed, `2` bad options or configuration, `130` cancelled.
+Exit codes: `0` done, `1` some items failed, `2` bad options or configuration, or a deletion that
+needed `--yes` in a script, `130` cancelled.
 
 `menuforge undo` reverts the last batch of renames and moves (`undo --dry-run` shows it
-first). It does not bring back deleted or overwritten files.
+first). This also works for a run that was interrupted. It does not bring back deleted or
+overwritten files; look for those in the Recycle Bin, where `delete-pattern` puts them.
 
 ## 3. Configure
 
@@ -110,7 +112,7 @@ an entry, a submenu (`items`) or a separator. The comments in the file document 
 ```powershell
 menuforge config list                   # every entry and submenu, with its reference and on/OFF
 menuforge config disable shred          # one entry, by id
-menuforge config disable "@tools"       # a whole submenu, by @name (quote it in PowerShell)
+menuforge config disable "@tools"       # a whole submenu, by @id (quote it in PowerShell)
 menuforge config enable shred
 ```
 
@@ -180,6 +182,9 @@ It stays until you remove it, across restarts and sign-outs. Run `shell install`
 after changing the menu layout, after `config enable/disable`, and after moving or
 updating the program (the menu stores the program's full path).
 
+Before relying on a new build, spend ten minutes on the
+[manual check](packaging/windows/CHECKLIST.md): it covers what the tests cannot.
+
 **Run it once after this update** if you run MenuForge from source or installed it with uv:
 older menu entries could run Python code from a `menuforge` folder planted in the folder you
 click in. Run `menuforge sendto sync` again too if you use "Send to" entries.
@@ -233,12 +238,19 @@ and `...\Drive\shell`.
 
 ## 8. When something looks wrong
 
+Start with `menuforge doctor`: it checks everything below that can be checked, changes nothing,
+and names the command that fixes each problem. Add a folder (`menuforge doctor D:\Photos`) to
+look there for files left by an interrupted run.
+
 | Symptom | Check |
 |---|---|
 | "another MenuForge is changing settings" | Another window is installing, restoring or switching entries. Wait and try again |
 | "another sync is using ..." | A sync of the same or an overlapping folder is running. Let it finish |
 | "nothing to mirror in ..." | The source is empty: check that the drive or network share is connected |
-| A script stopped deleting files | Bulk deletes now ask first: add `--yes` |
+| A script stops with exit code 2 at a deletion | Bulk deletes ask first: add `--yes` |
+| "is on a drive without a Recycle Bin" | Add `--no-recycle`, or untick *recycle* in the dialog, to delete permanently |
+| A submenu you switched off is back | It was renamed. Switch it off again and give it an `id` in the config |
+| Files named `.mf-<letters>.tmp` | Your files, from an interrupted rename: `menuforge undo` puts the names back |
 | Files named `.<letters>.mftmp` | Left by an interrupted run; delete them when no command is running |
 | Menu not visible on Windows 11 | It is under *Show more options* (Shift+F10) by design |
 | Menu shows old entries | `menuforge shell status`, then `menuforge shell install` |

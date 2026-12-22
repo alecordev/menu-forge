@@ -35,6 +35,7 @@ _MAX_WAIT = 30.0  # only reached if items keep arriving for this long
 # user is no longer looking at, so they are discarded.
 _ORPHAN_AGE = 2.0
 _LITTER_AGE = 120.0
+_MAX_LOG = 1_000_000
 _DEFAULT_DEBOUNCE = 0.15
 
 
@@ -273,6 +274,17 @@ def run_entry(config: "Config", entry: "MenuEntry", selection: list[str], ui: "T
         ui.show_report(title, report)
 
 
+def _trim_log(path: Path) -> None:
+    """Start a new log when it is large, keeping one old one.
+
+    Not logging's RotatingFileHandler: several launchers have the file open at a time, and
+    then it cannot be renamed. That is fine here, a later click does it.
+    """
+    with contextlib.suppress(OSError):
+        if path.stat().st_size > _MAX_LOG:
+            os.replace(path, path.with_name(path.name + ".1"))
+
+
 def make_ui() -> "TkUI":
     """Create the GUI. Separate so the import stays lazy and tests can substitute a fake."""
     from menuforge.ui.tk import TkUI
@@ -290,6 +302,7 @@ def main(argv: list[str] | None = None) -> int:
 
     state = paths.state_dir()
     state.mkdir(parents=True, exist_ok=True)
+    _trim_log(state / "launcher.log")
     handler = logging.FileHandler(state / "launcher.log", encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(process)d %(levelname)s %(message)s"))
     log.addHandler(handler)

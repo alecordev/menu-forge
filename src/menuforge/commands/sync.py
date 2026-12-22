@@ -72,6 +72,7 @@ class SyncOptions:
         prompt=True,
         help="update: copy new/changed; mirror: also delete extras; two-way: newest wins",
     )
+    recycle: bool = opt(False, help="mirror: send extras to the Recycle Bin, not delete them")
     compare: str = opt(
         "mtime", choices=("mtime", "size", "hash"), help="How to decide that a file changed"
     )
@@ -142,7 +143,14 @@ class Sync(Command):
                     "would be deleted; nothing was changed. Use a delete command if that is "
                     "what you want"
                 )
-            if not ctx.confirm(f"Mirror will delete {len(extras)} file(s) from {target}. Go on?"):
+            if opts.recycle:
+                ctx.require_recycle_bin([target])
+                question = (
+                    f"Mirror will move {len(extras)} file(s) from {target} to the Recycle Bin"
+                )
+            else:
+                question = f"Mirror will permanently delete {len(extras)} file(s) from {target}"
+            if not ctx.confirm(f"{question}. Go on?"):
                 return
 
         def copy(job: tuple[Path, Path, Item | None]) -> bool:
@@ -173,7 +181,7 @@ class Sync(Command):
                 _expect(target / b[0], b)
 
             for b in extras:
-                ctx.fs.delete(target / b[0], check=partial(still_extra, b))
+                ctx.fs.delete(target / b[0], recycle=opts.recycle, check=partial(still_extra, b))
             if not ctx.dry_run and target.is_dir():
                 # Drop folders that no longer exist in the source and are now empty.
                 for entry in sorted(

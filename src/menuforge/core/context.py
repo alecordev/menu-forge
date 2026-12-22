@@ -11,7 +11,7 @@ import shutil
 import stat
 import threading
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -32,7 +32,7 @@ from menuforge.core.util import (
     temp_sibling,
     unique_path,
 )
-from menuforge.errors import Cancelled
+from menuforge.errors import Cancelled, OptionError
 from menuforge.ui.prompt import NullPrompter, Prompter
 
 Status = Literal["ok", "planned", "skipped", "error", "info"]
@@ -56,6 +56,7 @@ class Report:
         self.entries: list[Entry] = []
         self.counts: Counter[str] = Counter()
         self.data: dict[str, Any] = {}
+        self.unconfirmed = False  # a question was not answered with yes, so work was left out
 
     def add(self, action: str, path: object, detail: str = "", status: Status = "ok") -> None:
         entry = Entry(action, str(path), detail, status)
@@ -352,8 +353,19 @@ class Context:
         if self.prompter.confirm(message):
             return True
         hint = "" if self.prompter.interactive else "non-interactive; pass --yes to proceed"
+        self.report.unconfirmed = True
         self.report.skip("confirm", message, hint or "declined")
         return False
+
+    def require_recycle_bin(self, folders: Iterable[Path]) -> None:
+        """Refuse up front where Windows would delete for good, or ask about every file."""
+        for folder in folders:
+            if not (winapi.IS_WINDOWS and winapi.has_recycle_bin(str(folder))):
+                raise OptionError(
+                    f"{folder} is on a drive without a Recycle Bin (network, USB stick); nothing "
+                    "was changed. Turn the 'recycle' option off (--no-recycle) to delete "
+                    "permanently"
+                )
 
     def resolve(self, path: Path) -> Path:
         """Absolute, normalised form of a path option; relative paths are under ``cwd``."""

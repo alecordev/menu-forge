@@ -5,6 +5,7 @@ these entries need no selection aggregation. Only shortcuts recorded in our
 manifest are ever removed.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -86,6 +87,20 @@ def _is_ours(path: str) -> bool:
         return "MenuForge: ".encode("utf-16-le") in Path(path).read_bytes()
     except OSError:
         return False
+
+
+def is_current(spec: dict[str, str]) -> bool:
+    """Whether the shortcut on disk starts what ``spec`` says, judged by its bytes."""
+    try:
+        data = Path(spec["path"]).read_bytes()
+    except OSError:
+        return False
+    # The arguments are stored as UTF-16, the program in the code page, UTF-16 or both.
+    target = spec["target"].lower()
+    return spec["arguments"].encode("utf-16-le", "surrogatepass") in data and (
+        target.encode("utf-16-le", "surrogatepass") in data.lower()
+        or target.encode("mbcs" if os.name == "nt" else "utf-8", "replace") in data.lower()
+    )
 
 
 def _write_shortcuts(specs: list[dict[str, str]]) -> None:
@@ -172,6 +187,17 @@ def remove(shortcuts: list[str]) -> None:
     _change([], shortcuts)
 
 
+def _prune_copies() -> None:
+    """Keep as many of the folders made by ``_change`` as there are registry backups."""
+    made = [p for p in backup.backups_dir().glob("*-sendto") if backup.is_stamped(p) and p.is_dir()]
+    for old in sorted(made, reverse=True)[backup.KEEP :]:
+        # Only what was put there: a folder that holds anything else stays.
+        with contextlib.suppress(OSError):
+            for shortcut in old.glob("*.lnk"):
+                shortcut.unlink()
+            old.rmdir()
+
+
 def _change(specs: list[dict[str, str]], stale: list[str]) -> None:
     """Write ``specs`` and remove ``stale``, all or nothing."""
     wanted = {spec["path"] for spec in specs}
@@ -188,6 +214,7 @@ def _change(specs: list[dict[str, str]], stale: list[str]) -> None:
             raise CommandError(
                 f"sendto: nothing was changed, because the backup could not be made ({exc})"
             ) from None
+        _prune_copies()
     try:
         _write_shortcuts(specs)
         for old in stale:

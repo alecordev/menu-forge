@@ -402,7 +402,7 @@ class TestCli:
         assert cli.main(["--config", "x"]) == 1
 
     def test_delete_needs_yes_when_not_interactive(self, tree: Path) -> None:
-        assert cli.main(["delete-permanent", str(tree / "a.txt")]) == 0
+        assert cli.main(["delete-permanent", str(tree / "a.txt")]) == 2
         assert (tree / "a.txt").exists()
         assert cli.main(["delete-permanent", str(tree / "a.txt"), "--yes"]) == 0
         assert not (tree / "a.txt").exists()
