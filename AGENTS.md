@@ -86,6 +86,7 @@ src/menuforge/
     shortcuts.py         .lnk files, all or nothing; used by sendto.py and hotkeys.py
     apps.py              other programs' menu commands
     control.py           what the settings window reads and saves (no window code)
+    share.py             export and import of entries; an imported file is untrusted data
     custom.py            making and changing entries for that window, on a draft of the file
     forget.py            the waiting process that clears a copied secret
     doctor.py            `doctor`: read-only checks, each with its fix
@@ -95,6 +96,7 @@ src/menuforge/
     lazy.py              LazyUI: loads Tk only when there is something to show
     settings.py          the settings window; its logic is in shell/control.py
     entry.py             the dialog for one entry; its logic is in shell/custom.py
+    dialogs.py           the Test, Move to and Import windows
     tk.py                TkUI: generated option form, preview/report window, progress
 packaging/windows/       PyInstaller spec, build script and smoke test for the stand-alone
                          build. Self-contained: src/ must never import from or depend on it
@@ -193,7 +195,10 @@ violates one is a bug even if tests pass.
     registry backups (`backups/*.json`, `format: 1`), and
     the entry on/off state (`<config>.state.json`: `{"disabled": [refs]}`, written only by
     `config enable|disable` and the settings window). The user's TOML is changed only by the
-    settings window, only through `config/edit.py` and `config/entries.py`, and after `saved.keep` made a copy.
+    settings window, only through `config/edit.py` and `config/entries.py`, and after
+    `saved.keep` made a copy. That copy's `about.json` says which file it is of and what was
+    installed, which `control.undo` needs. Exported entries start with `menuforge_entries = 1`.
+    Nothing from an imported file may take effect without a click, or be added unseen.
     Do not change their meaning; add a new version instead.
 
 ## Adding a command

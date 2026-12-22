@@ -108,25 +108,64 @@ def _new_config(path: Path, text: bytes | None, wanted: Wanted) -> tuple[model.C
     return config, off
 
 
+def previous(state: State) -> saved.Copy | None:
+    """How things were before the last save: the newest copy that differs from now."""
+    for copy in saved.copies(state.path):
+        if (copy.text, copy.switches) != (state.text, state.switches):
+            return copy
+        if copy.installed is not None and copy.installed != _installed(state):
+            return copy
+    return None
+
+
+def _installed(state: State) -> dict[str, bool]:
+    return {"menu": state.menu, "hotkeys": state.hotkeys, "sendto": state.sendto}
+
+
+def undo(state: State, backend: RegistryBackend) -> list[str]:
+    """Go back to ``previous``: the settings, and what is in Windows. Doing it again returns."""
+    copy = previous(state)
+    if copy is None:
+        raise CommandError("There is no earlier save to go back to.")
+    config = model.from_bytes(copy.text, copy.switches, state.path)
+    if problems := model.validate_commands(config):
+        raise ConfigError("\n".join(problems))
+    then = _installed(state) | dict(copy.installed or {})
+    wanted = Wanted({}, {}, {}, then["menu"], then["hotkeys"], then["sendto"])
+    return _apply(state, copy.text, copy.switches, config, wanted, backend)
+
+
 def save(state: State, wanted: Wanted, backend: RegistryBackend) -> list[str]:
     """Make everything as ``wanted``. Returns what was done, for the user to read."""
     try:
         text = _new_text(state, wanted)
         config, off = _new_config(state.path, text, wanted)
-        # Whatever can be wrong is found here, before the first change.
-        if wanted.menu:
-            menu.build_plan(config)
-        notes = []
-        if wanted.install_hotkeys:
-            notes = hotkeys.notes(hotkeys.shortcut_specs(config, hotkeys.folder()))
-        if wanted.sendto:
-            sendto.shortcut_specs(config, sendto.sendto_dir())
     except UnicodeDecodeError:
         raise ConfigError(f"{state.path}: is not UTF-8 text") from None
-    switches_path = model.state_path(state.path)
     switches = model.state_bytes(off) if off else None
     if state.switches is not None and off == model.read_disabled(state.path):
         switches = state.switches
+    return _apply(state, text, switches, config, wanted, backend)
+
+
+def _apply(
+    state: State,
+    text: bytes | None,
+    switches: bytes | None,
+    config: model.Config,
+    wanted: Wanted,
+    backend: RegistryBackend,
+) -> list[str]:
+    """All of it, or nothing."""
+    # Whatever can be wrong is found here, before the first change.
+    if wanted.menu:
+        menu.build_plan(config)
+    notes = []
+    if wanted.install_hotkeys:
+        notes = hotkeys.notes(hotkeys.shortcut_specs(config, hotkeys.folder()))
+    if wanted.sendto:
+        sendto.shortcut_specs(config, sendto.sendto_dir())
+    switches_path = model.state_path(state.path)
     done: list[str] = []
     undo: list[Callable[[], object]] = []
     with lock.settings():
@@ -136,8 +175,13 @@ def save(state: State, wanted: Wanted, backend: RegistryBackend) -> list[str]:
                 "saved. Close this window and open it again."
             )
         try:
-            if (text, switches) != (state.text, state.switches):
-                saved.keep(state.path)
+            files = (text, switches) != (state.text, state.switches)
+            asked = {
+                "menu": wanted.menu, "hotkeys": wanted.install_hotkeys, "sendto": wanted.sendto,
+            }  # fmt: skip
+            if files or asked != _installed(state):
+                saved.keep(state.path, _installed(state))
+            if files:
                 undo.append(lambda: saved.replace(state.path, state.text))
                 saved.replace(state.path, text)
                 undo.append(lambda: saved.replace(switches_path, state.switches))

@@ -2,18 +2,21 @@
 
 import dataclasses
 import tkinter as tk
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from typing import Any
+from typing import TYPE_CHECKING
 
 from menuforge import APP_NAME
-from menuforge.config.model import MenuEntry, When
-from menuforge.core.options import OptionSpec
+from menuforge.config.model import Config, MenuEntry, When
 from menuforge.core.registry import registry
 from menuforge.errors import MenuForgeError
 from menuforge.shell import custom
+from menuforge.ui.dialogs import TestWindow
 
-Ask = Callable[[str, Sequence[OptionSpec], Mapping[str, Any]], dict[str, Any] | None]
+if TYPE_CHECKING:
+    from menuforge.ui.tk import TkUI
+
 RUN = "Run a program or command"
 _MODES = {
     "once": "Once, with everything selected",
@@ -32,13 +35,14 @@ class EntryWindow:
     def __init__(
         self,
         parent: tk.Toplevel,
-        ask: Ask,
+        ui: "TkUI",
+        config: Config,
         done: Callable[["EntryWindow", custom.Item], None],
         entry: MenuEntry | None = None,
         places: Mapping[str, custom.Place] | None = None,
         sendto: bool = False,
     ) -> None:
-        self._parent, self._ask, self._done = parent, ask, done
+        self._parent, self._ui, self._config, self._done = parent, ui, config, done
         self._entry = entry or MenuEntry(command="exec")
         self._places = places or {}
         self._options = dict(self._entry.options)
@@ -76,6 +80,8 @@ class EntryWindow:
                   "Optional: a file such as C:\\tool.ico, or shell32.dll,43")  # fmt: skip
         buttons = ttk.Frame(frame)
         buttons.grid(row=self._row, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        if self._commands:
+            ttk.Button(buttons, text="Test...", command=self.test).pack(side="left", padx=(0, 24))
         ttk.Button(buttons, text="OK", command=self.accept, default="active").pack(side="left")
         ttk.Button(buttons, text="Cancel", command=self.close).pack(side="left", padx=(8, 0))
         window.bind("<Return>", lambda _event: self.accept())
@@ -219,7 +225,7 @@ class EntryWindow:
     def ask_options(self) -> None:
         specs = custom.form_specs(self.command())
         initial = {key.replace("-", "_"): value for key, value in self._options.items()}
-        answers = self._ask(self.what.get(), specs, initial)
+        answers = self._ui.form(self.what.get(), specs, initial)
         self.window.grab_set()
         if answers is not None:
             try:
@@ -250,6 +256,19 @@ class EntryWindow:
             extensions=[e.strip() for e in self.extensions.get().split(";") if e.strip()],
         )
         return custom.Item(title, self.command(), options, icon, when)
+
+    def test(self) -> None:
+        """Try what is filled in now, without adding or saving anything."""
+        try:
+            item = self.item()
+            draft = custom.add("", ("menu",), dataclasses.replace(item, title=item.title or "Test"))
+            entry = custom.parse(draft, Path("test")).menu[0]
+        except MenuForgeError as exc:
+            self._error(str(exc))
+            return
+        if self.command() == self._entry.command:
+            entry.ask = self._entry.ask
+        self.trial = TestWindow(self.window, self._ui, self._config, entry)
 
     def accept(self) -> None:
         try:

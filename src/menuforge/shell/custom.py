@@ -25,7 +25,10 @@ Place = entries.Path
 
 def parse(text: str, path: Path) -> model.Config:
     """The configuration a draft stands for, or an error that says what is wrong with it."""
-    config = model.parse(tomllib.loads(text), path)
+    return checked(model.parse(tomllib.loads(text), path))
+
+
+def checked(config: model.Config) -> model.Config:
     if problems := model.validate_commands(config):
         raise ConfigError("\n".join(problems))
     for entry in config.entries():
@@ -140,27 +143,37 @@ def _table(item: Item, root: str) -> dict[str, Any]:
     return table
 
 
-def _unique_id(config: model.Config, title: str) -> str:
-    taken = {entry.id.lower() for _place, entry in places(config) if entry.id}
-    base = model.slug(title) or "entry"
+def taken_ids(text: str) -> set[str]:
+    config = model.parse(tomllib.loads(text))
+    return {entry.id.lower() for _place, entry in places(config) if entry.id}
+
+
+def fresh(wish: str, taken: set[str]) -> str:
+    """An id nobody has yet; it is taken from now on."""
+    base = model.slug(wish) or "entry"
     name, number = base, 2
     while name in taken:
         name, number = f"{base}-{number}", number + 1
+    taken.add(name)
     return name
 
 
-def add(text: str, path: Path, parent: Place, item: Item, submenu: str = "") -> str:
+def usual_title(command: str) -> str:
+    return registry.get(command).title.rstrip(". ")
+
+
+def add(text: str, parent: Place, item: Item, submenu: str = "") -> str:
     """The draft with a new entry at the end of ``parent``, or in a new submenu there."""
     if not item.title.strip():
         raise OptionError("Give the entry a name.")
-    config = model.parse(tomllib.loads(text), path)
-    entry_id = _unique_id(config, item.title)
+    taken = taken_ids(text)
+    entry_id = fresh(item.title, taken)
     table = {k: v for k, v in _table(item, parent[0]).items() if v is not None}
     table = {"id": entry_id, **table}
     if submenu.strip():
         if parent[0] == "sendto":
             raise OptionError("The Send to menu has no submenus.")
-        table = {"id": _unique_id(config, submenu), "title": submenu.strip(), "items": [table]}
+        table = {"id": fresh(submenu, taken), "title": submenu.strip(), "items": [table]}
     return entries.add(text, parent, table)
 
 
@@ -177,16 +190,16 @@ def change(text: str, path: Path, place: Place, item: Item) -> str:
         before.when = default_when(old.command)
     was, now = _table(before, place[0]), _table(item, place[0])
     values = {key: value for key, value in now.items() if value != was.get(key)}
-    if place[0] == "sendto" and "name" in values and "title" in _raw(text, place):
+    if place[0] == "sendto" and "name" in values and "title" in raw(text, place):
         values["title"] = values.pop("name")
-    if old.command and not _raw(text, place).get("id"):
+    if old.command and not raw(text, place).get("id"):
         # The id came from the title or command. Write it down before those change, or the
         # keyboard shortcut and the installed menu would no longer find the entry.
         values = {"id": old.id, **values}
     return entries.update(text, place, values) if values else text
 
 
-def _raw(text: str, place: Place) -> dict[str, Any]:
+def raw(text: str, place: Place) -> dict[str, Any]:
     found: Any = tomllib.loads(text)[place[0]][place[1]]
     for index in place[2:]:
         found = found["items"][index]
@@ -198,15 +211,66 @@ def switch_on(text: str, place: Place) -> str:
     return entries.update(text, place, {"enabled": None})
 
 
-def whole(config: model.Config, place: Place) -> Place:
-    """What has to go when ``place`` is deleted: a submenu cannot stay without entries."""
-    everything = dict(places(config))
+def whole(text: str, place: Place) -> Place:
+    """What has to go when ``place`` does: a submenu cannot stay without entries."""
     while len(place) > 2:
-        parent = everything[place[:-1]]
-        if any(not e.separator and e is not everything[place] for e in parent.items):
+        items = raw(text, place[:-1])["items"]
+        if any(i != place[-1] and not item.get("separator") for i, item in enumerate(items)):
             break
         place = place[:-1]
     return place
+
+
+def _entries_in(text: str, place: Place) -> list[tuple[Place, model.MenuEntry]]:
+    """The entry at ``place`` and all in it, without separators."""
+    config = model.parse(tomllib.loads(text))
+    return [(p, e) for p, e in places(config) if p[: len(place)] == place and not e.separator]
+
+
+def add_separator(text: str, after: Place) -> str:
+    return entries.add(text, after[:-1], {"separator": True}, after)
+
+
+def duplicate(text: str, place: Place) -> str:
+    """A copy right behind the original, under ids of its own."""
+    taken, found = taken_ids(text), _entries_in(text, place)
+    text = entries.duplicate(text, place)
+    at = len(place) - 1
+    for old, entry in found:
+        new = (*place[:-1], place[-1] + 1, *old[at + 1 :])
+        values = {"id": fresh(entry.id or entry.title, taken)}
+        if old == place:
+            key = "name" if "name" in raw(text, new) else "title"
+            values[key] = f"{entry.title or usual_title(entry.command)} (copy)"
+        text = entries.update(text, new, values)
+    return text
+
+
+def pin(text: str, place: Place) -> str:
+    """Write down the ids that follow from titles or places, before those change."""
+    taken = taken_ids(text)
+    for where, entry in _entries_in(text, place):
+        if not raw(text, where).get("id"):
+            text = entries.update(text, where, {"id": entry.id or fresh(entry.title, taken)})
+    return text
+
+
+def relocate(text: str, place: Place, parent: Place) -> str:
+    """Take an entry to the end of another menu. ``pin`` it first."""
+    table = raw(text, place)
+    if parent[0] == "sendto" != place[0]:
+        if "command" not in table:
+            raise OptionError("The Send to menu takes only single entries.")
+        values: dict[str, Any] = {key: None for key in ("when", "preview", "title") if key in table}
+        name = table.get("title") or usual_title(table["command"])
+        text = entries.update(text, place, {**values, "name": name})
+    elif place[0] == "sendto" != parent[0] and "name" in table:
+        text = entries.update(text, place, {"name": None, "title": table["name"]})
+    text = entries.transfer(text, place, parent)
+    above = place[:-1]
+    while len(above) > 1 and all(i.get("separator") for i in raw(text, above).get("items", [])):
+        text, above = entries.delete(text, above), above[:-1]
+    return text
 
 
 def delete(text: str, path: Path, place: Place) -> str:

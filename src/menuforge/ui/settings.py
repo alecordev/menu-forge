@@ -2,19 +2,24 @@
 
 import tkinter as tk
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox, simpledialog, ttk
-from typing import Any, NamedTuple
+from tkinter import filedialog, messagebox, simpledialog, ttk
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from menuforge import APP_NAME
-from menuforge.config import entries, model
+from menuforge.config import entries, model, saved
 from menuforge.core import hotkey
 from menuforge.core.options import OptionSpec, build, schema
 from menuforge.core.registry import registry
 from menuforge.errors import MenuForgeError, OptionError
-from menuforge.shell import control, custom, hotkeys
+from menuforge.shell import control, custom, hotkeys, share
 from menuforge.shell.registry import RegistryBackend
-from menuforge.ui.entry import Ask, EntryWindow
+from menuforge.ui.dialogs import PlaceWindow, ReviewWindow
+from menuforge.ui.entry import EntryWindow
+
+if TYPE_CHECKING:
+    from menuforge.ui.tk import TkUI
 
 _ON, _OFF = "\u2611 ", "\u2610 "  # a ticked and an empty box
 _LABELS = {
@@ -45,8 +50,8 @@ class Row(NamedTuple):
 
 
 class SettingsWindow:
-    def __init__(self, root: tk.Misc, config: Path | None, ask: Ask) -> None:
-        self._path, self._ask = config, ask
+    def __init__(self, root: tk.Misc, config: Path | None, ui: "TkUI") -> None:
+        self._path, self._ui = config, ui
         self._backend = _backend()
         self._state = control.read(config, self._backend)
         registry.load_plugins(self._state.config.settings.plugin_paths)
@@ -88,7 +93,7 @@ class SettingsWindow:
         )
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(1, weight=1)
-        self.tree = ttk.Treeview(frame, columns=("keys",), height=14, selectmode="browse")
+        self.tree = ttk.Treeview(frame, columns=("keys",), height=14, selectmode="extended")
         self.tree.heading("#0", text="Entry", anchor="w")
         self.tree.heading("keys", text="Keyboard shortcut", anchor="w")
         self.tree.column("#0", width=380)
@@ -102,20 +107,31 @@ class SettingsWindow:
         self.tree.bind("<Double-1>", self._double_click)
         self.tree.bind("<space>", lambda _event: self.toggle())
         self.tree.bind("<<TreeviewSelect>>", lambda _event: self._selected())
-        buttons = ttk.Frame(frame)
-        buttons.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        self.buttons = {}
-        for name, text, action in (
-            ("add", "Add...", self.add),
-            ("edit", "Edit...", self.edit),
-            ("delete", "Delete", self.delete),
-            ("up", "Move up", lambda: self.move(-1)),
-            ("down", "Move down", lambda: self.move(1)),
-            ("toggle", "Show or hide", self.toggle),
-            ("keys", "Keyboard shortcut...", self.ask_keys),
-        ):
-            self.buttons[name] = ttk.Button(buttons, text=text, command=action)
-            self.buttons[name].pack(side="left", padx=(0, 6))
+        self.buttons: dict[str, ttk.Button] = {}
+        rows: tuple[tuple[tuple[str, str, Callable[[], None]], ...], ...] = (
+            (
+                ("add", "Add...", self.add),
+                ("edit", "Edit...", self.edit),
+                ("duplicate", "Duplicate", self.duplicate),
+                ("delete", "Delete", self.delete),
+                ("toggle", "Show or hide", self.toggle),
+                ("keys", "Keyboard shortcut...", self.ask_keys),
+            ),
+            (
+                ("up", "Move up", lambda: self.move(-1)),
+                ("down", "Move down", lambda: self.move(1)),
+                ("to", "Move to...", self.move_to),
+                ("line", "Add line", self.add_line),
+                ("import", "Import...", self.import_file),
+                ("export", "Export...", self.export_file),
+            ),
+        )
+        for at, row in enumerate(rows, start=2):
+            line = ttk.Frame(frame)
+            line.grid(row=at, column=0, columnspan=2, sticky="w", pady=(8 if at == 2 else 4, 0))
+            for name, text, action in row:
+                self.buttons[name] = ttk.Button(line, text=text, command=action)
+                self.buttons[name].pack(side="left", padx=(0, 6))
 
     def _build_general(self) -> None:
         frame = self._tab("General", "Point at a setting to see what it does.")
@@ -184,8 +200,10 @@ class SettingsWindow:
         footer.columnconfigure(0, weight=1)
         self.status = tk.StringVar(self.window)
         ttk.Label(footer, textvariable=self.status, wraplength=400).grid(sticky="w")
-        ttk.Button(footer, text="Save", command=self.save, default="active").grid(row=0, column=1)
-        ttk.Button(footer, text="Close", command=self.close).grid(row=0, column=2, padx=(8, 0))
+        ttk.Button(footer, text="Save", command=self.save, default="active").grid(row=0, column=2)
+        ttk.Button(footer, text="Close", command=self.close).grid(row=0, column=3, padx=(8, 0))
+        self.undo_button = ttk.Button(footer, text="Undo last save...", command=self.undo)
+        self.undo_button.grid(row=0, column=1, padx=(0, 24))
 
     # -- contents --------------------------------------------------------------
 
@@ -205,6 +223,7 @@ class SettingsWindow:
         self.sendto.set(state.sendto)
         self._fill_tree()
         self._before = self._collect()
+        self.undo_button.state(["!disabled" if control.previous(state) else "disabled"])
 
     def _fill_tree(self, select: custom.Place | None = None) -> None:
         self.tree.delete(*self.tree.get_children())
@@ -254,7 +273,15 @@ class SettingsWindow:
 
     def _current(self) -> "Row | None":
         chosen = self.tree.selection()
-        return self._rows.get(chosen[0]) if chosen else None
+        return self._rows.get(chosen[0]) if len(chosen) == 1 else None
+
+    def _chosen(self) -> list[custom.Place]:
+        """All that is selected; the title of a menu stands for everything in it."""
+        places = []
+        for row in self.tree.selection():
+            inside = [row] if row in self._rows else self.tree.get_children(row)
+            places += [self._rows[r].place for r in inside]
+        return places
 
     def _selected(self) -> None:
         found = self._current()
@@ -266,7 +293,11 @@ class SettingsWindow:
             count = sum(place[:-1] == above for place, _entry in custom.places(self._config))
         for name, on in {
             "edit": entry and not entry.separator,
+            "duplicate": entry and not entry.separator,
             "delete": entry,
+            "to": entry and not entry.separator,
+            "line": found and found.place[0] != "sendto",
+            "export": self._chosen(),
             "up": entry and index > 0,
             "down": entry and index < count - 1,
             "toggle": entry and not entry.separator,
@@ -333,27 +364,35 @@ class SettingsWindow:
         self._keys = {ref: keys for ref, keys in self._keys.items() if ref in shown}
         self._fill_tree(select)
 
-    def add(self) -> None:
+    def _targets(self) -> dict[str, custom.Place]:
+        """Every menu and submenu an entry can be in, by the name to show."""
         names = self._menus()
-        found = self._current()
         places: dict[str, custom.Place] = {names[root]: (root,) for root in ("menu", "quick")}
+        labels = {place: name for name, place in places.items()}
         for place, entry in custom.places(self._config):
             if entry.is_submenu:
-                above = next(name for name, p in places.items() if p == place[:-1])
-                places[f"{above} > {entry.title}"] = place
+                name = f"{labels[place[:-1]]} > {entry.title}"
+                while name in places:  # two of the same name
+                    name += " "
+                places[name], labels[place] = place, name
         places[names["sendto"]] = ("sendto",)
+        return places
+
+    def add(self) -> None:
+        found = self._current()
+        places = self._targets()
         if found:  # offer the menu that is selected first
             near = found.place if found.entry.is_submenu else found.place[:-1]
             places = dict(sorted(places.items(), key=lambda pair: pair[1] != near))
 
         def done(dialog: EntryWindow, item: custom.Item) -> None:
             parent = places[dialog.place.get()]
-            text = custom.add(self._draft, self._state.path, parent, item, dialog.submenu.get())
+            text = custom.add(self._draft, parent, item, dialog.submenu.get())
             self._change(text, None)
             last = max(p for p, _e in custom.places(self._config) if p[: len(parent)] == parent)
             self._fill_tree(last)
 
-        self.dialog = EntryWindow(self.window, self._ask, done, places=places)
+        self.dialog: Any = EntryWindow(self.window, self._ui, self._config, done, places=places)
 
     def edit(self) -> None:
         found = self._current()
@@ -365,12 +404,14 @@ class SettingsWindow:
             self._change(text, found.place, same=True)
 
         sendto = found.place[0] == "sendto"
-        self.dialog = EntryWindow(self.window, self._ask, done, found.entry, sendto=sendto)
+        self.dialog = EntryWindow(
+            self.window, self._ui, self._config, done, found.entry, sendto=sendto
+        )
 
     def delete(self) -> None:
         if not (found := self._current()):
             return
-        place = custom.whole(self._config, found.place)
+        place = custom.whole(self._draft, found.place)
         entry = dict(custom.places(self._config))[place]
         if not entry.separator:
             name = entry.title or self._title(entry.command)
@@ -385,6 +426,115 @@ class SettingsWindow:
         if found := self._current():
             place = (*found.place[:-1], found.place[-1] + step)
             self._try(lambda: entries.move(self._draft, found.place, step), place)
+
+    def duplicate(self) -> None:
+        if found := self._current():
+            place = (*found.place[:-1], found.place[-1] + 1)
+            self._try(lambda: custom.duplicate(self._draft, found.place), place)
+
+    def add_line(self) -> None:
+        if found := self._current():
+            place = (*found.place[:-1], found.place[-1] + 1)
+            self._try(lambda: custom.add_separator(self._draft, found.place), place)
+
+    def move_to(self) -> None:
+        if not (found := self._current()):
+            return
+        here = found.place
+        places = {
+            name: place
+            for name, place in self._targets().items()
+            if place != here[:-1]
+            and place[: len(here)] != here
+            and not (place[0] == "sendto" and found.entry.is_submenu)
+        }
+
+        def done(parent: custom.Place) -> None:
+            try:
+                # First under ids of their own, so that ticks and keys go with them.
+                self._change(custom.pin(self._draft, here), here, same=True)
+                pinned = dict(custom.places(self._config))[here]
+                self._change(custom.relocate(self._draft, here, parent), None)
+            except MenuForgeError as exc:
+                self._error(str(exc))
+                return
+            # A submenu and an entry may have the same id.
+            same = (pinned.id, pinned.is_submenu)
+            found = (p for p, e in custom.places(self._config) if (e.id, e.is_submenu) == same)
+            self._fill_tree(next(found))
+
+        self.dialog = PlaceWindow(self.window, places, done)
+
+    def export_file(self) -> None:
+        try:
+            data = share.export(self._draft, self._chosen())
+            chosen = filedialog.asksaveasfilename(
+                parent=self.window, title="Export entries", defaultextension=".toml",
+                initialfile="menuforge-entries.toml", filetypes=[("Menu entries", "*.toml")],
+            )  # fmt: skip
+            if not chosen:
+                return
+            if Path(chosen).resolve() == self._state.path.resolve():
+                self._error("That is the settings file itself. Choose another name.")
+                return
+            saved.replace(Path(chosen), data)
+        except (MenuForgeError, OSError) as exc:
+            self._error(str(exc))
+            return
+        self.status.set(f"Exported to {chosen}")
+
+    def import_file(self) -> None:
+        chosen = filedialog.askopenfilename(
+            parent=self.window, title="Import entries", filetypes=[("Menu entries", "*.toml")]
+        )
+        if not chosen:
+            return
+        try:
+            with open(chosen, "rb") as file:
+                tables, left_out = share.read(file.read(share.LIMIT + 1))
+            text = share.describe(tables, self._menus())
+        except (MenuForgeError, OSError) as exc:
+            self._error(str(exc))
+            return
+        if left_out:
+            text += "\n\nNot added:\n" + "\n".join(left_out)
+
+        def done() -> None:
+            before = len(self._rows)
+            self._try(lambda: share.add(self._draft, tables), None)
+            if len(self._rows) > before:
+                self.status.set("Entries added. Save to keep them.")
+
+        self.dialog = ReviewWindow(self.window, text, done)
+
+    def undo(self) -> None:
+        copy = control.previous(self._state)
+        if copy is None:
+            return
+        made = datetime.strptime(copy.folder.name[:15], "%Y%m%d-%H%M%S")
+        question = (
+            f"Undo what was saved on {made:%Y-%m-%d at %H:%M}? Settings, menus, keyboard shortcuts "
+            "and Send to entries go back to how they were before it.\n\n"
+            "Doing this again brings the newer ones back."
+        )
+        if self._changed():
+            question += "\n\nChanges you have not saved are lost."
+        if not messagebox.askyesno(APP_NAME, question, parent=self.window, default="no"):
+            return
+        try:
+            control.undo(self._state, self._backend)
+            self._state = control.read(self._path, self._backend)
+        except (MenuForgeError, OSError) as exc:
+            self._error(str(exc))
+            return
+        self._fill()
+        self.status.set("The earlier settings are back.")
+
+    def _changed(self) -> bool:
+        try:
+            return self._collect() != self._before
+        except OptionError:
+            return True
 
     def _try(self, make: Callable[[], str], select: custom.Place | None) -> None:
         try:
@@ -446,11 +596,7 @@ class SettingsWindow:
         return True
 
     def close(self) -> None:
-        try:
-            changed = self._collect() != self._before
-        except OptionError:
-            changed = True
-        if changed:
+        if self._changed():
             answer = messagebox.askyesnocancel(
                 APP_NAME, "Save your changes?", parent=self.window, default="yes"
             )

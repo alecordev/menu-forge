@@ -128,7 +128,8 @@ The second menu, **MenuForge Quick** (UUID, secrets, password, timestamp), comes
 `[[quick]]` blocks. If you made your config file before that menu existed, add them yourself.
 
 All of this, and adding entries of your own, can also be done in a window: `menuforge settings`, or **MenuForge Quick >
-Settings...**. `menuforge config restore` undoes the last save. Keyboard shortcuts are the
+Settings...**. *Undo last save...* in it goes back completely; `menuforge config restore`
+restores only the files. Keyboard shortcuts are the
 `[hotkeys]` lines; `menuforge hotkeys sync` sets them up and `menuforge hotkeys remove` removes them.
 
 ## 4. Temporary use: nothing permanent

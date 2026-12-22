@@ -22,8 +22,14 @@ from typing import TYPE_CHECKING, Any
 from menuforge.core import paths
 
 if TYPE_CHECKING:
+    import threading
+
     from menuforge.config.model import Config, MenuEntry
+    from menuforge.core.command import Command
+    from menuforge.core.context import Context, Report
+    from menuforge.core.options import OptionSpec
     from menuforge.ui.lazy import LazyUI
+    from menuforge.ui.prompt import Prompter
 
 log = logging.getLogger("menuforge.launcher")
 _POLL = 0.025
@@ -204,40 +210,62 @@ def clean_paths(raw: list[str]) -> list[str]:
     return cleaned
 
 
+def prepare(entry: "MenuEntry") -> "tuple[type[Command], dict[str, Any], list[OptionSpec]]":
+    """The command of an entry, its preset options, and the ones to ask for."""
+    from menuforge.core.options import schema
+    from menuforge.core.registry import registry
+
+    cls = registry.get(entry.command)
+    raw: dict[str, Any] = {k.replace("-", "_"): v for k, v in entry.options.items()}
+    forced = {name.replace("-", "_") for name in entry.ask}
+    asked = [s for s in schema(cls.Options) if s.name in forced or (s.prompt and s.name not in raw)]
+    return cls, raw, asked
+
+
+def make_context(
+    config: "Config",
+    cls: "type[Command]",
+    selection: list[Path],
+    ui: "Prompter",
+    cancel: "threading.Event",
+    *,
+    dry_run: bool,
+    approved: bool = False,
+) -> "Context":
+    from menuforge.core.context import Context, make_journal
+
+    return Context(
+        selection=selection,
+        cwd=selection[0].parent if selection else Path.cwd(),
+        dry_run=dry_run,
+        # Approving the preview is the confirmation; do not ask a second time.
+        assume_yes=approved,
+        settings=config.settings,
+        prompter=ui,
+        journal=make_journal(config.settings, cls.name, dry_run),
+        config_path=config.source,
+        cancel=cancel,
+    )
+
+
 def run_entry(config: "Config", entry: "MenuEntry", selection: list[str], ui: "LazyUI") -> None:
     """Ask for missing options, preview if destructive, run, and show the outcome."""
     import threading
 
-    from menuforge.core.context import Context, Report, make_journal
-    from menuforge.core.options import build, schema
+    from menuforge.core.options import build
     from menuforge.core.registry import registry
     from menuforge.errors import Cancelled, OptionError
 
     registry.load_plugins(config.settings.plugin_paths)
-    cls = registry.get(entry.command)
+    cls, raw, asked = prepare(entry)
     title = (entry.title or cls.title).rstrip(". ")
-    specs = schema(cls.Options)
-    raw: dict[str, Any] = {k.replace("-", "_"): v for k, v in entry.options.items()}
-    forced = {name.replace("-", "_") for name in entry.ask}
-    asked = [s for s in specs if s.name in forced or (s.prompt and s.name not in raw)]
-
     paths_selected = [Path(p) for p in selection]
-    cwd = paths_selected[0].parent if paths_selected else Path.cwd()
     command = cls()
 
-    def execute(opts: Any, dry_run: bool, approved: bool = False) -> Report:
+    def execute(opts: Any, dry_run: bool, approved: bool = False) -> "Report":
         cancel = threading.Event()
-        ctx = Context(
-            selection=paths_selected,
-            cwd=cwd,
-            dry_run=dry_run,
-            # Approving the preview is the confirmation; do not ask a second time.
-            assume_yes=approved,
-            settings=config.settings,
-            prompter=ui,
-            journal=make_journal(config.settings, cls.name, dry_run),
-            config_path=config.source,
-            cancel=cancel,
+        ctx = make_context(
+            config, cls, paths_selected, ui, cancel, dry_run=dry_run, approved=approved
         )
         ui.run_with_progress(title, lambda: command.execute(ctx, opts), cancel, ctx.report)
         return ctx.report

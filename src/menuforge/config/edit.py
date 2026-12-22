@@ -54,13 +54,13 @@ def toml(value: Any) -> str:
     if isinstance(value, list):
         return "[" + ", ".join(map(toml, value)) + "]"
     if isinstance(value, dict):
-        return "{ " + ", ".join(f"{_key(k)} = {toml(v)}" for k, v in value.items()) + " }"
+        return "{ " + ", ".join(f"{key_of(k)} = {toml(v)}" for k, v in value.items()) + " }"
     if isinstance(value, bool | int | float):
         return json.dumps(value)
     return json.dumps(str(value), ensure_ascii=False)
 
 
-def _comment(line: str) -> str:
+def comment_of(line: str) -> str:
     """The comment after a value, with the space before it."""
     for at, char in enumerate(line):
         if char == "#":
@@ -73,8 +73,9 @@ def _comment(line: str) -> str:
     return ""
 
 
-def _key(name: str) -> str:
-    return name if name.replace("_", "").replace("-", "").isalnum() else toml(name)
+def key_of(name: str) -> str:
+    plain = name.isascii() and name.replace("_", "").replace("-", "").isalnum()
+    return name if plain else toml(name)
 
 
 def put(lines: list[str], there: list[Statement], key: str, value: Any, indent: str = "") -> None:
@@ -82,13 +83,13 @@ def put(lines: list[str], there: list[Statement], key: str, value: Any, indent: 
     found = next((s for s in there if s.key == key), None)
     if found is None:
         if value is not None:
-            lines.insert(there[-1].last + 1, f"{indent}{_key(key)} = {toml(value)}")
+            lines.insert(there[-1].last + 1, f"{indent}{key_of(key)} = {toml(value)}")
         return
     if value is None:
         del lines[found.first : found.last + 1]
         return
     line = lines[found.first]
-    comment = _comment(line) if found.first == found.last else ""
+    comment = comment_of(line) if found.first == found.last else ""
     lines[found.first : found.last + 1] = [f"{line[: line.index('=') + 1]} {toml(value)}{comment}"]
 
 

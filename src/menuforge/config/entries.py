@@ -10,7 +10,7 @@ import tomllib
 from collections.abc import Mapping
 from typing import Any
 
-from menuforge.config.edit import Statement, proven, put, statements, toml
+from menuforge.config.edit import Statement, comment_of, key_of, proven, put, statements, toml
 
 ROOTS = ("menu", "quick", "sendto")
 Path = tuple[Any, ...]  # a root name, then indexes
@@ -81,6 +81,12 @@ def _start(lines: list[str], block: _Block) -> int:
     return first
 
 
+def _cut(lines: list[str], first: int, end: int) -> None:
+    if end < len(lines) and not lines[end].strip():
+        end += 1  # and the blank line after it
+    del lines[first:end]
+
+
 def _siblings(data: dict[str, Any], path: Path) -> list[Any]:
     """The list that holds ``path``."""
     found: Any = data.setdefault(path[0], [])
@@ -94,27 +100,88 @@ def _siblings(data: dict[str, Any], path: Path) -> list[Any]:
 def _written(root: str, depth: int, table: Mapping[str, Any]) -> list[str]:
     indent = "  " * depth
     lines = ["", f"{indent}[[{'.'.join([root, *['items'] * depth])}]]"]
-    lines += [f"{indent}{key} = {toml(value)}" for key, value in table.items() if key != "items"]
+    lines += [
+        f"{indent}{key_of(key)} = {toml(value)}" for key, value in table.items() if key != "items"
+    ]
     for item in table.get("items", []):
         lines += _written(root, depth + 1, item)
     return lines
 
 
-def add(text: str, parent: Path, table: Mapping[str, Any]) -> str:
-    """Put a new entry last in ``parent``: a root such as ("quick",), or a submenu."""
+def _end_of(lines: list[str], blocks: list[_Block], parent: Path) -> int:
+    """The line where the next entry of a menu goes."""
+    if len(parent) > 1:
+        return _find(blocks, parent).end
+    return max((b.end for b in blocks if b.path[0] == parent[0]), default=len(lines))
+
+
+def _insert(lines: list[str], at: int, new: list[str]) -> None:
+    """Put an entry in, after a blank line."""
+    while at == len(lines) and lines and not lines[-1].strip():
+        lines.pop()
+        at -= 1
+    lines[at:at] = ["", *new] if at < len(lines) else ["", *new, ""]
+
+
+def add(text: str, parent: Path, table: Mapping[str, Any], after: Path | None = None) -> str:
+    """Put a new entry last in ``parent``: a root such as ("quick",), or a submenu.
+    ``after`` is an entry of that menu to put it behind instead."""
 
     def change(lines: list[str], data: dict[str, Any]) -> None:
         blocks = _blocks(lines)
-        _siblings(data, (*parent, 0)).append(copy.deepcopy(dict(table)))
-        if len(parent) > 1:
-            at = _find(blocks, parent).end
+        siblings = _siblings(data, (*parent, 0))
+        siblings.insert(len(siblings) if after is None else after[-1] + 1, copy.deepcopy(table))
+        at = _end_of(lines, blocks, parent) if after is None else _find(blocks, after).end
+        _insert(lines, at, _written(parent[0], len(parent) - 1, table)[1:])
+
+    return proven(text, change)
+
+
+def duplicate(text: str, path: Path) -> str:
+    """Repeat an entry right behind itself, ids included: the caller changes those."""
+
+    def change(lines: list[str], data: dict[str, Any]) -> None:
+        block = _find(_blocks(lines), path)
+        siblings = _siblings(data, path)
+        siblings.insert(path[-1] + 1, copy.deepcopy(siblings[path[-1]]))
+        _insert(lines, block.end, lines[block.first : block.end])
+
+    return proven(text, change)
+
+
+def transfer(text: str, path: Path, parent: Path) -> str:
+    """Take an entry to the end of another menu, with its comments and layout."""
+
+    def change(lines: list[str], data: dict[str, Any]) -> None:
+        blocks = _blocks(lines)
+        block = _find(blocks, path)
+        at, first = _end_of(lines, blocks, parent), _start(lines, block)
+        if parent[: len(path)] == path:
+            raise ValueError("into itself")
+        new = lines[first : block.end]
+        for statement in statements(lines):
+            if not statement.key and block.first <= statement.first < block.end:
+                line = lines[statement.first]
+                names = [parent[0], *["items"] * (len(parent) - 1)]
+                names += _names(line.strip())[len(path) - 1 :]
+                left, right = ("[[", "]]") if line.lstrip().startswith("[[") else ("[", "]")
+                new[statement.first - first] = (
+                    line[: len(line) - len(line.lstrip())]
+                    + f"{left}{'.'.join(map(key_of, names))}{right}{comment_of(line)}"
+                )
+        target, source = _siblings(data, (*parent, 0)), _siblings(data, path)
+        target.append(source[path[-1]])
+        del source[path[-1]]
+        if not source:
+            _drop_empty(data, path)
+        if at > first:
+            _insert(lines, at, new)
+            _cut(lines, first, block.end)
         else:
-            at = max((b.end for b in blocks if b.path[0] == parent[0]), default=len(lines))
-        while at == len(lines) and lines and not lines[-1].strip():
-            lines.pop()
-            at -= 1
-        new = _written(parent[0], len(parent) - 1, table)
-        lines[at:at] = new if at < len(lines) else [*new, ""]
+            before = len(lines)
+            _insert(lines, at, new)
+            grown = len(lines) - before
+            _cut(lines, first + grown, block.end + grown)
 
     return proven(text, change)
 
@@ -142,11 +209,7 @@ def update(text: str, path: Path, values: Mapping[str, Any]) -> str:
 def delete(text: str, path: Path) -> str:
     def change(lines: list[str], data: dict[str, Any]) -> None:
         block = _find(_blocks(lines), path)
-        first = _start(lines, block)
-        end = block.end
-        if end < len(lines) and not lines[end].strip():
-            end += 1  # and the blank line after it
-        del lines[first:end]
+        _cut(lines, _start(lines, block), block.end)
         siblings = _siblings(data, path)
         del siblings[path[-1]]
         if not siblings:

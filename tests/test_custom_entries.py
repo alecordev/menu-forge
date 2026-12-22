@@ -223,7 +223,7 @@ class TestEntries:
 class TestCustom:
     def add(self, text: str, line: str, parent: custom.Place = ("menu",), **kw: Any) -> str:
         item = custom.Item("My tool", "exec", custom.exec_options(line, {}))
-        return custom.add(text, FILE, parent, item, **kw)
+        return custom.add(text, parent, item, **kw)
 
     def test_add_change_delete(self) -> None:
         text = self.add(model.default_text(), 'code --new "{path}" x')
@@ -253,7 +253,7 @@ class TestCustom:
         with pytest.raises(ConfigError, match="nonsense"):
             custom.parse(self.add(TEXT, "x {nonsense}"), FILE)
         with pytest.raises(OptionError, match="name"):
-            custom.add(TEXT, FILE, ("menu",), custom.Item(" ", "zip"))
+            custom.add(TEXT, ("menu",), custom.Item(" ", "zip"))
 
     def test_an_id_that_was_implied_is_written_down(self) -> None:
         text = TEXT + '\n[hotkeys]\nuuid = "Ctrl+Alt+U"\n'
@@ -265,7 +265,7 @@ class TestCustom:
         assert tomllib.loads(custom.delete(text, FILE, ("quick", 0))).get("hotkeys") == {}
         for place in (("menu", 1, 2), ("menu", 1, 1)):
             text = custom.delete(text, FILE, place)
-        assert custom.whole(custom.parse(text, FILE), ("menu", 1, 0)) == ("menu", 1)
+        assert custom.whole(text, ("menu", 1, 0)) == ("menu", 1)
 
     def test_passwords_are_never_preset(self) -> None:
         assert all(not s.secret for s in custom.form_specs("encrypt"))

@@ -346,6 +346,18 @@ def load(path: Path | None = None, *, state: bool = True) -> Config:
     return config
 
 
+def from_bytes(text: bytes | None, switches: bytes | None, path: Path) -> Config:
+    """What ``load`` would give if the two files had this content."""
+    try:
+        config = parse(tomllib.loads(default_text() if text is None else text.decode("utf-8")),
+                       None if text is None else path)  # fmt: skip
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        raise ConfigError(f"{path}: {exc}") from None
+    if switches is not None:
+        switch_off(config, _current(config, _listed(switches, state_path(path))))
+    return config
+
+
 def switch_off(config: Config, disabled: set[str]) -> None:
     if disabled:
         for ref, entry, _shown in refs(config):
@@ -399,7 +411,10 @@ def _refs(config: Config) -> Iterator[tuple[str, str, MenuEntry, bool]]:
 def _disabled(config: Config) -> set[str]:
     """The switched-off refs. One that was saved before its submenu had an id is
     translated, so that giving a submenu an id does not switch it on again."""
-    listed = read_disabled(config.source)
+    return _current(config, read_disabled(config.source))
+
+
+def _current(config: Config, listed: set[str]) -> set[str]:
     if not listed:
         return listed
     rows = [(ref.lower(), by_title.lower()) for ref, by_title, _entry, _shown in _refs(config)]
@@ -416,10 +431,20 @@ def stale_refs(config: Config) -> list[str]:
 def read_disabled(source: Path | None) -> set[str]:
     path = state_path(source)
     try:
-        data = json.loads(path.read_text("utf-8"))
+        text = path.read_bytes()
     except FileNotFoundError:
         return set()
-    except (OSError, ValueError) as exc:
+    except OSError as exc:
+        raise ConfigError(
+            f"{path}: cannot read ({exc}); delete it to re-enable everything"
+        ) from None
+    return _listed(text, path)
+
+
+def _listed(text: bytes, path: Path) -> set[str]:
+    try:
+        data = json.loads(text.decode("utf-8"))
+    except ValueError as exc:
         raise ConfigError(
             f"{path}: cannot read ({exc}); delete it to re-enable everything"
         ) from None

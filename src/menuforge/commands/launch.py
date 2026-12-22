@@ -1,6 +1,7 @@
 """Commands that start other programs: terminal, run with arguments, regsvr, exec."""
 
 import dataclasses
+import os
 import re
 import subprocess
 import sys
@@ -238,6 +239,14 @@ class ExecOptions:
     priority: str = opt("normal", choices=tuple(_PRIORITIES), help="Process priority")
 
 
+def _existing(program: str) -> str:
+    """The full path of a program, or the error that starting it would give."""
+    found = programs.require(program)
+    if os.path.isabs(found) and not os.path.lexists(found):
+        raise FileNotFoundError(2, f"cannot start {program}: there is no such file")
+    return found
+
+
 class Exec(Command):
     name = "exec"
     title = "Run program"
@@ -292,6 +301,11 @@ class Exec(Command):
             probe.expand(opts.cwd)
 
         answers: dict[str, str] = {}
+        asks = any(  # for a value only known once it runs
+            marker in text
+            for text in (opts.program, opts.cwd, *template)
+            for marker in ("{input", "{openfile", "{savefile", "{pickfolder")
+        )
 
         def one(selection: list[Path]) -> None:
             expander = Expander(selection, ctx.prompter, answers, plan_only=ctx.dry_run)
@@ -301,7 +315,20 @@ class Exec(Command):
                 cwd = expander.expand(opts.cwd) if opts.cwd else None
                 if cwd is None and selection:
                     cwd = str(expander.value("folder"))
-                label = selection[0] if len(selection) == 1 else f"{len(selection)} item(s)"
+                label: object = selection[0] if len(selection) == 1 else f"{len(selection)} item(s)"
+
+                if ctx.dry_run and not asks:
+                    try:
+                        shown = (
+                            self._line(program, template, expander)
+                            if shell
+                            else subprocess.list2cmdline([_existing(program), *argv[1:]])
+                        )
+                    except OSError as exc:
+                        ctx.report.error("run", label, exc.strerror or str(exc))
+                        return
+                    ctx.report.add("run", label, shown, "planned")
+                    return
 
                 def launch() -> None:
                     if shell:
@@ -319,11 +346,7 @@ class Exec(Command):
                 if wait:
                     expander.cleanup()
 
-        if not ctx.dry_run and any(
-            marker in text
-            for text in (opts.program, opts.cwd, *template)
-            for marker in ("{input", "{openfile", "{savefile", "{pickfolder")
-        ):
+        if asks and not ctx.dry_run:
             # Prompts must not come from several worker threads at once.
             workers = 1
         else:

@@ -227,6 +227,45 @@ class TestSave:
         assert done == ["Settings saved.", "Send To updated."]
         assert list(sendto.sendto_dir().iterdir()) == []
 
+    @pytest.mark.parametrize("broken", ["", "menu", "hotkeys"])
+    def test_undo(self, reg: MemoryRegistry, monkeypatch: pytest.MonkeyPatch, broken: str) -> None:
+        clean = self.everything(reg)
+        state = control.read(None, reg)
+        assert control.previous(state) is None
+        wanted = self.wanted(state, shown={"password": False}, menu=True, install_hotkeys=True)
+        control.save(state, wanted, reg)
+        full, state = self.everything(reg), control.read(None, reg)
+
+        def names(everything: Any) -> object:  # a shortcut holds the time it was made
+            files, links, *rest = everything
+            return files, [sorted(folder) for folder in links], rest
+
+        def fail(*_args: object, **_kwargs: object) -> None:
+            raise CommandError("it broke")
+
+        if broken:
+            # The menu goes first, so when the shortcuts fail it has to come back.
+            monkeypatch.setattr(*((menu, "uninstall") if broken == "menu" else
+                                  (hotkeys, "remove")), fail)  # fmt: skip
+            with pytest.raises(CommandError, match="Nothing was changed"):
+                control.undo(state, reg)
+            assert self.everything(reg) == full
+            return
+        control.undo(state, reg)
+        assert self.everything(reg) == clean
+        control.undo(control.read(None, reg), reg)
+        assert names(self.everything(reg)) == names(full), "undoing the undo"
+
+    def test_undo_of_what_is_installed_only(self, reg: MemoryRegistry) -> None:
+        state = control.read(None, reg)
+        control.save(state, self.wanted(state, menu=True), reg)
+        assert menu.owned_keys(reg)
+        control.undo(control.read(None, reg), reg)
+        assert not menu.owned_keys(reg)
+        model.set_enabled(None, ["shred"], False)
+        with pytest.raises(CommandError, match="changed somewhere else"):
+            control.undo(state, reg)
+
     @pytest.mark.parametrize("before", ["clean", "installed"])
     @pytest.mark.parametrize("broken", ["state", "menu", "hotkeys", "sendto"])
     def test_any_failure_leaves_everything_as_it_was(
@@ -376,7 +415,7 @@ def test_window() -> None:
             w.tree.see(row); w.tree.selection_set(row); w.window.update()
             return row
 
-        w = SettingsWindow(root, None, lambda *a: None)
+        w = SettingsWindow(root, None, None)
         w.window.update()
         assert w._collect() == w._before, "opening it is not a change"
         assert w.save() and w.status.get() == "Nothing to save."
@@ -456,7 +495,7 @@ def test_window_edits_entries() -> None:
         messagebox.showerror = lambda title, text, **k: errors.append(text)
         messagebox.askyesno = lambda title, text, **k: asked.append(text) or True
         root = tk.Tk(); root.withdraw()
-        w = SettingsWindow(root, None, lambda *a: {"level": "9"})
+        w = SettingsWindow(root, None, None)
         def pick(ref):
             row = next(row for row, r in w._rows.items() if r.ref == ref)
             w.tree.see(row); w.tree.selection_set(row); w.window.update()

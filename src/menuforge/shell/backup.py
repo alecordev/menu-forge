@@ -67,7 +67,7 @@ def is_stamped(path: Path) -> bool:
     return _STAMPED.match(path.name) is not None
 
 
-def _next_stamp() -> str:
+def next_stamp(existing: Iterable[Path]) -> str:
     """A stamp that sorts after every existing backup, even if the clock went back.
 
     "Newest" is decided by file name. Without this, a backup made after the end of
@@ -75,7 +75,7 @@ def _next_stamp() -> str:
     would pick the wrong one, and pruning could delete the one just made.
     """
     now = stamp()
-    newest = next((m.group() for p in listing() if (m := _STAMPED.match(p.name))), "")
+    newest = next((m.group() for p in existing if (m := _STAMPED.match(p.name))), "")
     if newest < now:
         return now
     try:
@@ -244,7 +244,7 @@ def save(snapshot: Snapshot) -> Path:
     folder = backups_dir()
     folder.mkdir(parents=True, exist_ok=True)
     slug = re.sub(r"[^a-z0-9]+", "-", snapshot.reason.lower()).strip("-") or "change"
-    path = folder / f"{_next_stamp()}-{slug}.json"
+    path = folder / f"{next_stamp(listing())}-{slug}.json"
     document = {
         "format": FORMAT,
         "app_version": __version__,

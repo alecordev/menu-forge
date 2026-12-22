@@ -92,6 +92,10 @@ After the trial, because saving in this window changes the menu for real (and he
 - [ ] **17a.** *Add...* an entry: name `List`, menu *MenuForge Quick*, command `dir`, tick *Keep its
       window open*; OK, *Save*. Right-click empty space, **List**: a Command Prompt shows that
       folder. Untick the entry, *Save*: gone from the menu, still in the window. *Delete* it.
+- [ ] **17b.** *Add...*, command `notepad {paths}`, *Test...*: choose a text file, and the full path of
+      Notepad is shown. *Run it for real* opens the file. Cancel the entry.
+- [ ] **17c.** *Undo last save...*: the menu goes back to how it was before the last save. Press it
+      again: the newer one is back.
 - [ ] **18.** Untick both again and *Save*. The menus are gone, Ctrl+Alt+U does nothing, and
       *MenuForge Quick* is gone from the Start menu.
 - [ ] **19.** `& $mf config restore` twice: the first time brings the settings before the last save

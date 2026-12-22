@@ -179,7 +179,8 @@ During `menuforge shell try`, saving here makes the menu permanent, and the tria
 ends. *Save* does everything at once or, if any part fails, nothing. It edits only the lines of your
 file that change, so your comments and layout stay; a file it cannot edit safely is refused. If
 there is no file yet, it writes the commented default one first. The files are copied before each
-save, and `menuforge config restore` goes back (run it again to undo that).
+save. **Undo last save...** goes back to how things were before it, including what was installed in
+Windows; pressing it again returns. `menuforge config restore` does the same for the files only.
 
 **Untick an entry to hide it and keep it**: it stays in the list with all its options, and ticking
 it brings it back. *Delete* removes it from the file.
@@ -196,6 +197,15 @@ any program or command, typed as one line, or one of MenuForge's own commands wi
 `{paths}`, `{folder}` and the rest are listed under [Template variables](#template-variables-exec).
 Write what you want passed: a command without `{paths}` gets no file names. Passwords cannot be
 stored in an entry. Nothing is written until you press *Save*.
+
+- **Test...** (in the Add and Edit window) shows what the entry would do with files you choose: the
+  full command line, or that the program was not found. *Run it for real* then does it, and a
+  command that changes files changes those files.
+- **Duplicate**, **Move to...** (another menu or submenu) and **Add line** (a separator).
+- **Export...** writes the selected entries to a file (Ctrl+click selects several; the title of a menu
+  stands for all of it). **Import...** adds such a file. Imported entries can run any program, so
+  every command is shown first. Passwords, keyboard shortcuts and ticks are not exported, and
+  icons on another computer are not imported.
 
 ## Configuration
 

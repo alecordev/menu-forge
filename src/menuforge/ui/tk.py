@@ -48,6 +48,10 @@ class TkUI:
         self._requests.put((fn, future))
         return future.result()
 
+    def serve(self) -> None:
+        """Answer what worker threads asked for in the meantime. For the Tk thread only."""
+        self._drain()
+
     def _drain(self) -> None:
         while True:
             try:
@@ -121,7 +125,7 @@ class TkUI:
     def open_settings(self, config: Path | None) -> None:
         from menuforge.ui.settings import SettingsWindow
 
-        self._call(lambda: self._modal(SettingsWindow(self.root, config, self._form).window))
+        self._call(lambda: self._modal(SettingsWindow(self.root, config, self).window))
 
     # -- form ----------------------------------------------------------------
 

@@ -1,8 +1,11 @@
 """Copies of the settings files, made before the program changes them, and the way back."""
 
 import contextlib
+import dataclasses
+import json
 import os
 import shutil
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from menuforge.config import model
@@ -10,6 +13,15 @@ from menuforge.core import lock
 from menuforge.errors import CommandError
 
 _FILES = ("menuforge.toml", "state.json")  # names inside a copy, whatever the originals are called
+_ABOUT = "about.json"  # {"config": path, "installed": {"menu": bool, ...} or null}
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Copy:
+    folder: Path
+    text: bytes | None
+    switches: bytes | None
+    installed: Mapping[str, bool] | None  # what was in Windows; None: not known
 
 
 def _originals(config: Path) -> tuple[Path, Path]:
@@ -41,23 +53,43 @@ def _copies() -> list[Path]:
     return sorted((p for p in found if backup.is_stamped(p) and p.is_dir()), reverse=True)
 
 
-def keep(config: Path) -> Path:
+def copies(config: Path) -> Iterator[Copy]:
+    """The copies of these settings, newest first."""
+    for folder in _copies():
+        try:
+            about = json.loads((folder / _ABOUT).read_bytes())
+            source, installed = about["config"], about["installed"]
+            if os.path.normcase(source) != os.path.normcase(config.absolute()):
+                continue  # of another file, given with --config
+            if installed is not None:
+                installed = {str(name): value is True for name, value in installed.items()}
+        except FileNotFoundError:  # made by an earlier version
+            installed = None
+        except (OSError, ValueError, LookupError, TypeError, AttributeError):
+            continue
+        text, switches = (read(folder / name) for name in _FILES)
+        yield Copy(folder, text, switches, installed)
+
+
+def keep(config: Path, installed: Mapping[str, bool] | None = None) -> Path:
     """Copy the files as they are now. A file that does not exist is absent from the copy."""
     from menuforge.shell import backup
 
-    folder = backup.backups_dir() / f"{backup.stamp()}-settings"
+    folder = backup.backups_dir() / f"{backup.next_stamp(_copies())}-settings"
     try:
         folder.mkdir(parents=True)
         for original, name in zip(_originals(config), _FILES, strict=True):
             if original.is_file():
                 shutil.copy2(original, folder / name)
+        about = {"config": str(config.absolute()), "installed": installed and dict(installed)}
+        (folder / _ABOUT).write_text(json.dumps(about), "utf-8")
     except OSError as exc:
         raise CommandError(
             f"settings: nothing was changed, because the backup could not be made ({exc})"
         ) from None
     for old in _copies()[backup.KEEP :]:
         with contextlib.suppress(OSError):  # a folder that holds anything else stays
-            for name in _FILES:
+            for name in (*_FILES, _ABOUT):
                 (old / name).unlink(missing_ok=True)
             old.rmdir()
     return folder
@@ -65,16 +97,17 @@ def keep(config: Path) -> Path:
 
 @lock.settings()
 def restore(config: Path) -> tuple[Path, Path]:
-    """Go back to the newest copy. What it replaces is copied too, so this can be undone.
+    """Go back to the newest copy that differs. What it replaces
+    is copied too, so this can be undone.
 
     Returns the copy that was used and the one that was made.
     """
-    copies = _copies()
-    if not copies:
-        raise CommandError("there is no earlier copy of the settings to go back to")
-    wanted = [read(copies[0] / name) for name in _FILES]
-    made = keep(config)
     before = [read(path) for path in _originals(config)]
+    copy = next((c for c in copies(config) if [c.text, c.switches] != before), None)
+    if copy is None:
+        raise CommandError("there is no earlier copy of the settings to go back to")
+    wanted = [copy.text, copy.switches]
+    made = keep(config)
     try:
         for path, data in zip(_originals(config), wanted, strict=True):
             replace(path, data)
@@ -83,4 +116,4 @@ def restore(config: Path) -> tuple[Path, Path]:
             with contextlib.suppress(OSError):
                 replace(path, data)
         raise CommandError(f"config restore failed ({exc}); the files are kept in {made}") from None
-    return copies[0], made
+    return copy.folder, made
