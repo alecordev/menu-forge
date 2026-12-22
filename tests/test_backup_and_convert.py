@@ -399,7 +399,7 @@ class TestFrozenLauncher:
 
 PEOPLE = [
     {"id": 1, "name": "One", "address": {"city": "Lima", "zip": "00123"}, "tags": ["a", "b"]},
-    {"id": 2, "name": 'Bo "B", Jr.', "active": True, "address": {"city": "Åre"}, "note": None},
+    {"id": 2, "name": 'Two "B", etc.', "active": True, "address": {"city": "Åre"}, "note": None},
 ]
 
 
@@ -418,7 +418,7 @@ class TestJsonToCsv:
         assert raw.decode("utf-8-sig").split("\r\n") == [
             "id,name,address.city,address.zip,tags,active,note",
             '1,One,Lima,00123,"[""a"", ""b""]",,',
-            '2,"Bo ""B"", Jr.",Åre,,,true,',
+            '2,"Two ""B"", etc.",Åre,,,true,',
             "",
         ]
 
@@ -470,12 +470,12 @@ class TestCsvToJson:
         source = tmp_path / "t.csv"
         source.write_bytes(
             "\ufeffid,code,price,ok,name,empty\r\n"
-            '1,007,1.50,true,"Ann, Jr.",\r\n'
+            '1,007,1.50,true,"One, two",\r\n'
             "-2,1e3,1.5.2,FALSE,+5,\r\n".encode()
         )
         run("csv-to-json", [source])
         assert json.loads((tmp_path / "t.json").read_text("utf-8")) == [
-            {"id": 1, "code": "007", "price": 1.5, "ok": True, "name": "Ann, Jr.", "empty": None},
+            {"id": 1, "code": "007", "price": 1.5, "ok": True, "name": "One, two", "empty": None},
             {
                 "id": -2,
                 "code": 1000.0,
@@ -506,7 +506,7 @@ class TestCsvToJson:
     def test_round_trip_with_nested(self, run: Runner, tmp_path: Path) -> None:
         data = [
             {"id": 1, "who": {"name": "One", "at": {"city": "Åre"}}, "ok": True},
-            {"id": 2, "who": {"name": "Bo", "at": {"city": "Lima"}}, "ok": False},
+            {"id": 2, "who": {"name": "Two", "at": {"city": "Lima"}}, "ok": False},
         ]
         run("json-to-csv", [write_json(tmp_path / "d.json", data)], out=tmp_path / "o")
         run("csv-to-json", [tmp_path / "o" / "d.csv"], nested=True)
@@ -522,11 +522,11 @@ class TestCsvToJson:
 
     def test_legacy_encoding_empty_file_and_bad_options(self, run: Runner, tmp_path: Path) -> None:
         latin = tmp_path / "l.csv"
-        latin.write_bytes("name\nJos\xe9\n".encode("cp1252"))
+        latin.write_bytes("name\nCaf\xe9\n".encode("cp1252"))
         empty = tmp_path / "e.csv"
         empty.write_bytes(b"")
         run("csv-to-json", [latin, empty])
-        assert json.loads((tmp_path / "l.json").read_text("utf-8")) == [{"name": "José"}]
+        assert json.loads((tmp_path / "l.json").read_text("utf-8")) == [{"name": "Café"}]
         assert json.loads((tmp_path / "e.json").read_text("utf-8")) == []
         from menuforge.errors import OptionError
 
