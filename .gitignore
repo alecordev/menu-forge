@@ -36,6 +36,10 @@ htmlcov/
 /state/
 launcher.log
 
+# Temporary files a killed run can leave behind
+*.mftmp
+*.partial
+
 # Editors, tools and the operating system
 .vscode/
 .idea/

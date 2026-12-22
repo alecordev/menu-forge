@@ -1,0 +1,13 @@
+# Line endings are the same on every PC, whatever core.autocrlf says there.
+* text=auto eol=lf
+
+# Windows scripts keep Windows line endings.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Never converted.
+*.exe binary
+*.ico binary
+*.png binary
+*.jpg binary
