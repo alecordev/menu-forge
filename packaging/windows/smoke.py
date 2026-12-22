@@ -45,7 +45,7 @@ def main() -> int:
         (work / "folder").mkdir(parents=True)
         (work / "a.txt").write_bytes(b"alpha\n")
         (work / "folder" / "b.txt").write_bytes(b"beta\n")
-        (work / "data.json").write_bytes(b'[{"id": 1, "who": {"name": "Ana"}}]')
+        (work / "data.json").write_bytes(b'[{"id": 1, "who": {"name": "One"}}]')
         env = {**os.environ, "MENUFORGE_HOME": str(home)}
 
         def run(*args: str) -> str:
@@ -85,7 +85,7 @@ def main() -> int:
         run("json-to-csv", "data.json")
         run("csv-to-json", "data.csv", "--nested")
         assert json.loads((work / "data (2).json").read_text("utf-8")) == [
-            {"id": 1, "who": {"name": "Ana"}}
+            {"id": 1, "who": {"name": "One"}}
         ]
         sums = json.loads(run("checksum", "a.txt", "--algorithm", "sha256", "--json"))
         assert sums["summary"], sums

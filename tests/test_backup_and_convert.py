@@ -398,7 +398,7 @@ class TestFrozenLauncher:
 # ------------------------------------------------------------------ JSON / CSV
 
 PEOPLE = [
-    {"id": 1, "name": "Ana", "address": {"city": "Lima", "zip": "00123"}, "tags": ["a", "b"]},
+    {"id": 1, "name": "One", "address": {"city": "Lima", "zip": "00123"}, "tags": ["a", "b"]},
     {"id": 2, "name": 'Bo "B", Jr.', "active": True, "address": {"city": "Åre"}, "note": None},
 ]
 
@@ -417,7 +417,7 @@ class TestJsonToCsv:
         assert raw.startswith(b"\xef\xbb\xbf"), "Excel needs the signature to read UTF-8"
         assert raw.decode("utf-8-sig").split("\r\n") == [
             "id,name,address.city,address.zip,tags,active,note",
-            '1,Ana,Lima,00123,"[""a"", ""b""]",,',
+            '1,One,Lima,00123,"[""a"", ""b""]",,',
             '2,"Bo ""B"", Jr.",Åre,,,true,',
             "",
         ]
@@ -505,7 +505,7 @@ class TestCsvToJson:
 
     def test_round_trip_with_nested(self, run: Runner, tmp_path: Path) -> None:
         data = [
-            {"id": 1, "who": {"name": "Ana", "at": {"city": "Åre"}}, "ok": True},
+            {"id": 1, "who": {"name": "One", "at": {"city": "Åre"}}, "ok": True},
             {"id": 2, "who": {"name": "Bo", "at": {"city": "Lima"}}, "ok": False},
         ]
         run("json-to-csv", [write_json(tmp_path / "d.json", data)], out=tmp_path / "o")
