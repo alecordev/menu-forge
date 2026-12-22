@@ -32,7 +32,7 @@ show_summary = false
 journal = true            # enables `menuforge undo`
 journal_keep = 50
 plugin_paths = []         # folders or .py files with extra commands
-terminal = "auto"         # auto | wt | pwsh | powershell | cmd
+terminal = "cmd"          # cmd | powershell | pwsh | wt | auto (the newest one installed)
 clear_secrets_after = 60  # seconds until a copied secret or password is cleared; 0 = never
 
 # ------------------------------------------------------- keyboard shortcuts
@@ -498,6 +498,14 @@ command = "settings"
 # title = "Open in VS Code"
 # command = "exec"
 # options = { program = "code", args = ["{paths}"], hidden = true }
+#
+# Its output in a Command Prompt that stays open (shell = true: just run it in one):
+#
+# [[quick]]
+# id = "git-status"
+# title = "Git status"
+# command = "exec"
+# options = { program = "git", args = ["status"], keep_open = true }
 #
 # [[menu]]
 # id = "to-mp3"

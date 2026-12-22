@@ -61,6 +61,7 @@ src/menuforge/
     context.py           Context, Report, FileOps (ctx.fs): the only way to mutate the file system
     registry.py          lazy command registry + plugin loading
     lock.py              locks between processes (named mutexes): settings, undo, sync folders
+    cmdline.py           lines for cmd.exe in which data can never become a command
     programs.py          finds programs without looking in the current folder
     hotkey.py            "Ctrl+Alt+U" <-> the number a Windows shortcut stores
     recycling.py         what the Recycle Bin of a drive accepts (reads the registry, never writes)
@@ -73,6 +74,7 @@ src/menuforge/
   config/
     model.py             strict TOML loader -> Config/Settings/MenuEntry/When
     edit.py              changes values in the user's TOML, line by line, and proves the result
+    entries.py           the same for adding, changing, moving and deleting menu entries
     saved.py             copies of the settings files, and `config restore`
     default.toml         the default menu; also the documentation of the config format
   commands/              one module per family; __init__.py is ONLY the lazy name table
@@ -84,6 +86,7 @@ src/menuforge/
     shortcuts.py         .lnk files, all or nothing; used by sendto.py and hotkeys.py
     apps.py              other programs' menu commands
     control.py           what the settings window reads and saves (no window code)
+    custom.py            making and changing entries for that window, on a draft of the file
     forget.py            the waiting process that clears a copied secret
     doctor.py            `doctor`: read-only checks, each with its fix
     removal.py           `uninstall`: finds and removes everything above, without the config
@@ -91,6 +94,7 @@ src/menuforge/
     prompt.py            Prompter protocol, ConsolePrompter, NullPrompter
     lazy.py              LazyUI: loads Tk only when there is something to show
     settings.py          the settings window; its logic is in shell/control.py
+    entry.py             the dialog for one entry; its logic is in shell/custom.py
     tk.py                TkUI: generated option form, preview/report window, progress
 packaging/windows/       PyInstaller spec, build script and smoke test for the stand-alone
                          build. Self-contained: src/ must never import from or depend on it
@@ -189,7 +193,7 @@ violates one is a bug even if tests pass.
     registry backups (`backups/*.json`, `format: 1`), and
     the entry on/off state (`<config>.state.json`: `{"disabled": [refs]}`, written only by
     `config enable|disable` and the settings window). The user's TOML is changed only by the
-    settings window, only through `config/edit.py`, and after `saved.keep` made a copy.
+    settings window, only through `config/edit.py` and `config/entries.py`, and after `saved.keep` made a copy.
     Do not change their meaning; add a new version instead.
 
 ## Adding a command
@@ -242,7 +246,9 @@ moving and overwriting files; treat that accordingly.
 - **Never start a program by a bare name.** Go through `launch.start` or `programs.require`:
   Windows looks in the current folder first, and that is the folder the user clicked. For the
   same reason the menu's `python -m` keeps its `-P`.
-- **No `shell=True`, no string-built command lines.** Processes get an argv list.
+- **No `shell=True`, no string-built command lines.** Processes get an argv list. The one exception
+  is `cmd.exe`, which takes a line: only `launch.start_line`, and only with `core/cmdline.py` quoting
+  every word. Batch files go that way too, because Windows gives them to `cmd.exe`.
   Template values are data, never re-parsed as templates or shell syntax.
 - **Secrets:** never log, report or echo passwords; never put them in `ctx.report`.
   Do not read `.env*` files.

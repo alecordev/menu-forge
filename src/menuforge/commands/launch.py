@@ -1,12 +1,12 @@
 """Commands that start other programs: terminal, run with arguments, regsvr, exec."""
 
 import dataclasses
-import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
-from menuforge.core import programs, winapi
+from menuforge.core import cmdline, programs, winapi
 from menuforge.core.command import Accepts, Command
 from menuforge.core.context import Context
 from menuforge.core.options import opt
@@ -38,6 +38,9 @@ def start(
     # Never leave the search to Windows: it would look in the clicked folder first.
     # This also applies PATHEXT, so "code" finds code.cmd.
     argv = [programs.require(argv[0]), *argv[1:]]
+    if Path(argv[0]).suffix.lower() in (".bat", ".cmd"):
+        # Windows hands these to cmd.exe, where a folder called "a&b" would run "b".
+        return start_line(cmdline.join(argv), cwd=cwd, admin=admin, wait=wait, flags=flags)
     if admin and not winapi.is_admin():
         winapi.run_elevated(argv[0], argv[1:], cwd)
         return 0
@@ -48,10 +51,39 @@ def start(
     return process.wait() if wait else 0
 
 
+def start_line(
+    line: str,
+    *,
+    cwd: str | None = None,
+    keep: bool = False,
+    admin: bool = False,
+    wait: bool = False,
+    flags: int = 0,
+) -> int:
+    """Run a line made with core.cmdline in cmd.exe, in ``cwd``. An empty one is just a prompt."""
+    shell = programs.require("cmd.exe")
+    admin = admin and not winapi.is_admin()
+    if cwd and (admin or cwd.startswith("\\\\")):
+        # An elevated program starts in System32 whatever it is told, and cmd.exe cannot start
+        # in a network folder. So go there first; without that, do not run anything.
+        line = f"pushd {cmdline.quote(cwd, internal=True)}" + (f" && ({line})" if line else "")
+        cwd = winapi.system_folder()
+    if len(line) > cmdline.LIMIT:
+        raise OSError("too many items for one Command Prompt line; use {pathsfile} instead")
+    tail = f'/S /{"K" if keep else "C"} "{line}"' if line else "/K"
+    if admin:
+        winapi.run_elevated(shell, tail, cwd)
+        return 0
+    process = subprocess.Popen(f'"{shell}" {tail}', executable=shell, cwd=cwd, creationflags=flags)
+    return process.wait() if wait else 0
+
+
 @dataclasses.dataclass(slots=True)
 class TerminalOptions:
     shell: str = opt(
-        "", choices=("", "auto", "wt", "pwsh", "powershell", "cmd"), help="Which terminal"
+        "",
+        choices=("", "auto", "wt", "pwsh", "powershell", "cmd"),
+        help="Which terminal (default: the one in the settings)",
     )
     admin: bool = opt(False, help="Open elevated")
 
@@ -69,21 +101,27 @@ class Terminal(Command):
         if shell == "auto":
             shell = next((s for s in ("wt", "pwsh", "powershell") if programs.find(s)), "cmd")
         if shell == "wt":
-            return ["wt.exe", "-d", folder]
+            return ["wt.exe", "-d", folder.replace(";", "\\;")]  # ";" starts another command
         if shell in ("pwsh", "powershell"):
-            return [f"{shell}.exe", "-NoExit", "-NoLogo"]
-        return [os.environ.get("COMSPEC", "cmd.exe"), "/K"]
+            # Said explicitly, because an elevated program starts in System32. PowerShell takes
+            # typographic quotes for quotes too; doubled, each stands for itself.
+            literal = re.sub("(['\u2018-\u201b])", r"\1\1", folder)
+            go = f"Set-Location -LiteralPath '{literal}'"
+            return [f"{shell}.exe", "-NoExit", "-NoLogo", "-Command", go]
+        return ["cmd.exe"]
 
     def run(self, ctx: Context, opts: TerminalOptions) -> None:
         item = ctx.selection[0]
         folder = str(item if item.is_dir() else item.parent)
         argv = self.argv(opts.shell or ctx.settings.terminal, folder)
-        ctx.fs.apply(
-            "open",
-            folder,
-            lambda: start(argv, cwd=folder, admin=opts.admin, flags=_NEW_CONSOLE),
-            argv[0],
-        )
+
+        def launch() -> None:
+            if argv == ["cmd.exe"]:
+                start_line("", cwd=folder, keep=True, admin=opts.admin, flags=_NEW_CONSOLE)
+            else:
+                start(argv, cwd=folder, admin=opts.admin, flags=_NEW_CONSOLE)
+
+        ctx.fs.apply("open", folder, launch, argv[0])
 
 
 @dataclasses.dataclass(slots=True)
@@ -180,7 +218,7 @@ class Regsvr(Command):
 @dataclasses.dataclass(slots=True)
 class ExecOptions:
     program: str = opt(help="Program to run (templates allowed)")
-    args: list[str] = opt(factory=list, help="Arguments; default is {paths}. See the README")
+    args: list[str] | None = opt(None, help="Arguments; default is {paths}. See the README")
     cwd: str = opt("", help="Working folder (templates allowed; default {folder})")
     mode: str = opt(
         "once",
@@ -193,6 +231,10 @@ class ExecOptions:
     wait: bool = opt(False, help="Wait for the program and report its exit code")
     admin: bool = opt(False, help="Run as administrator")
     hidden: bool = opt(False, help="Do not show a console window")
+    shell: bool = opt(
+        False, help="Run in Command Prompt: for dir, echo and the like, and for | > && as arguments"
+    )
+    keep_open: bool = opt(False, help="In a Command Prompt window that stays open afterwards")
     priority: str = opt("normal", choices=tuple(_PRIORITIES), help="Process priority")
 
 
@@ -204,11 +246,32 @@ class Exec(Command):
     accepts = Accepts(background=True, min=0)
     Options = ExecOptions
 
+    @staticmethod
+    def _line(program: str, template: list[str], expander: Expander) -> str:
+        """What the configuration says is a command; what is filled in is only ever data."""
+        words, command = [], True  # command: the next word is the name of one
+        for raw in [None, *template]:
+            if raw in cmdline.OPERATORS:
+                words.append(str(raw))
+                command = raw in ("&", "&&", "|", "||")
+                continue
+            for word in [program] if raw is None else expander.expand_args([raw]):
+                if command and word.lower() not in cmdline.INTERNAL:
+                    word = programs.require(word)  # never one from the clicked folder
+                words.append(cmdline.quote(word))
+                command = False
+        return " ".join(words)
+
     def run(self, ctx: Context, opts: ExecOptions) -> None:
         if not opts.program.strip():
             raise OptionError("exec: 'program' is required")
         flags = _PRIORITIES[opts.priority] | (_NO_WINDOW if opts.hidden else 0)
-        template = opts.args or ["{paths}"]
+        template = ["{paths}"] if opts.args is None else opts.args
+        shell = opts.shell or opts.keep_open
+        if opts.keep_open:
+            if opts.hidden:
+                raise OptionError("exec: a window that stays open cannot be hidden as well")
+            flags |= _NEW_CONSOLE
         wait = opts.wait or opts.mode == "each"
 
         if opts.mode == "once":
@@ -241,7 +304,13 @@ class Exec(Command):
                 label = selection[0] if len(selection) == 1 else f"{len(selection)} item(s)"
 
                 def launch() -> None:
-                    code = start(argv, cwd=cwd, admin=opts.admin, wait=wait, flags=flags)
+                    if shell:
+                        code = start_line(
+                            self._line(program, template, expander),
+                            cwd=cwd, keep=opts.keep_open, admin=opts.admin, wait=wait, flags=flags,
+                        )  # fmt: skip
+                    else:
+                        code = start(argv, cwd=cwd, admin=opts.admin, wait=wait, flags=flags)
                     if code:
                         raise OSError(f"exit code {code}")
 

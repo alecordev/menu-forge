@@ -96,7 +96,8 @@ password = "no"
         for spec in schema(model.Settings):
             old = getattr(model.Settings(), spec.name)
             new: Any = ["C:\\x"] if spec.multiple else not old if spec.type is bool else (
-                old + 1 if spec.type is int else spec.choices[-1] if spec.choices else "New"
+                old + 1 if spec.type is int
+                else next((c for c in spec.choices or () if c != old), "New")
             )  # fmt: skip
             result = edit.edit(text, {"settings": {spec.name: new}})
             assert getattr(model.parse(tomllib.loads(result)).settings, spec.name) == new
@@ -371,17 +372,17 @@ def test_window() -> None:
         messagebox.askyesnocancel = lambda *a, **k: answers.pop(0)
         root = tk.Tk(); root.withdraw()
         def pick(w, ref):
-            row = next(row for row, (r, _e) in w._rows.items() if r == ref)
+            row = next(row for row, (r, _e, _p) in w._rows.items() if r == ref)
             w.tree.see(row); w.tree.selection_set(row); w.window.update()
             return row
 
-        w = SettingsWindow(root, None)
+        w = SettingsWindow(root, None, lambda *a: None)
         w.window.update()
         assert w._collect() == w._before, "opening it is not a change"
         assert w.save() and w.status.get() == "Nothing to save."
 
         row = pick(w, "password")
-        w.toggle_button.invoke()
+        w.buttons['toggle'].invoke()
         assert w.tree.item(row, "text") == "\\u2610 Password"
         x, y, _w, height = w.tree.bbox(row, "#0")
         def element(at):
@@ -396,9 +397,9 @@ def test_window() -> None:
         inner = pick(w, "json-format")
         pick(w, "@convert-copied-text"); w.toggle()
         assert "off" in w.tree.item(inner, "tags"), "entries in a hidden submenu are greyed out"
-        assert w.keys_button.instate(["disabled"])
-        pick(w, "rename"); assert w.keys_button.instate(["disabled"])
-        pick(w, "timestamp"); assert w.keys_button.instate(["!disabled"])
+        assert w.buttons["keys"].instate(["disabled"])
+        pick(w, "rename"); assert w.buttons["keys"].instate(["disabled"])
+        pick(w, "timestamp"); assert w.buttons["keys"].instate(["!disabled"])
         w.set_keys("timestamp", "ctrl+alt+u"); assert "already used" in errors.pop()
         w.set_keys("timestamp", "u"); assert "at least two" in errors.pop()
         w.set_keys("timestamp", "alt+ctrl+t"); assert w.hotkeys.get()
@@ -441,6 +442,59 @@ def test_window() -> None:
     """)
     assert out.strip() == "checked"
     assert os.environ["MENUFORGE_HOME"] in str(paths.config_path()) and paths.config_path().exists()
+
+
+@windows
+def test_window_edits_entries() -> None:
+    out = on_hidden_desktop("""
+        import tkinter as tk
+        from tkinter import messagebox
+        from menuforge.config import model
+        from menuforge.shell import control
+        from menuforge.ui.settings import SettingsWindow
+        errors, asked = [], []
+        messagebox.showerror = lambda title, text, **k: errors.append(text)
+        messagebox.askyesno = lambda title, text, **k: asked.append(text) or True
+        root = tk.Tk(); root.withdraw()
+        w = SettingsWindow(root, None, lambda *a: {"level": "9"})
+        def pick(ref):
+            row = next(row for row, r in w._rows.items() if r.ref == ref)
+            w.tree.see(row); w.tree.selection_set(row); w.window.update()
+        def ids():
+            return [r.entry.id for r in w._rows.values()]
+
+        # add
+        w.add(); d = w.dialog; d.window.update()
+        d.accept(); assert errors.pop() and d.window.winfo_exists(), "an error keeps it open"
+        d.title.set("Git status"); d.line.set("git status {bad}"); d.accept()
+        assert "bad" in errors.pop() and "git-status" not in ids()
+        d.line.set("git status"); d.flags["keep_open"].set(True)
+        d.shown["background"].set(True); d.submenu.set("Git"); d.accept()
+        assert not errors and not d.window.winfo_exists() and "git-status" in ids()
+        assert w._current().entry.id == "git-status", "the new entry is selected"
+
+        # change, hide, move
+        w.edit(); d = w.dialog
+        assert d.line.get() == "git status" and d.flags["keep_open"].get()
+        d.title.set("State"); d.accept(); assert not errors
+        pick("git-status"); w.toggle(); assert not w._shown["git-status"]
+        order = ids(); pick("uuid"); w.move(1); assert ids() != order and not errors
+        assert w._keys["uuid"] == "Ctrl+Alt+U"
+        assert w.save(), errors
+        config = control.read(None, control_backend := backend).config
+        entry = next(e for e in config.entries() if e.id == "git-status")
+        assert entry.title == "State" and not entry.enabled, "hidden, but kept"
+        assert entry.options == {"program": "git", "args": ["status"], "keep_open": True}
+
+        # tick again, then delete (its submenu goes with it)
+        pick("git-status"); w.toggle(); assert w.save() and not errors
+        assert next(e for e in control.read(None, backend).config.entries()
+                    if e.id == "git-status").enabled
+        pick("git-status"); w.delete(); assert "Git" in asked.pop()
+        assert w.save() and "git-status" not in ids() and "git" not in ids(), errors
+        print("checked")
+    """)
+    assert out.strip() == "checked"
 
 
 def test_settings_needs_somebody_to_show_it_to(

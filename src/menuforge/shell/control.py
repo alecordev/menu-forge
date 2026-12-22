@@ -39,6 +39,12 @@ class Wanted:
     menu: bool
     install_hotkeys: bool
     sendto: bool
+    draft: str | None = None  # the file's text with changed entries, see shell/custom.py
+
+
+def draft_text(state: State) -> str:
+    """The text that changes start from: the file, or the default one if there is none."""
+    return (state.text or model.default_text().encode()).decode("utf-8")
 
 
 def read(path: Path | None, backend: RegistryBackend) -> State:
@@ -57,7 +63,7 @@ def read(path: Path | None, backend: RegistryBackend) -> State:
 
 def _new_text(state: State, wanted: Wanted) -> bytes | None:
     """The TOML file with the changes in it, or what it was when there are none."""
-    source = (state.text or model.default_text().encode()).decode("utf-8")
+    source = draft_text(state) if wanted.draft is None else wanted.draft
     data = tomllib.loads(source)
     # The file's own spelling of a key counts: "menu-title" and "UUID" are allowed too.
     names = {key.replace("-", "_"): key for key in data.get("settings", {})}
@@ -73,9 +79,11 @@ def _new_text(state: State, wanted: Wanted) -> bytes | None:
         for ref, text in wanted.hotkeys.items()
         if before.get(ref) != text
     }
-    keys |= {ids.get(ref.lower(), ref): None for ref in before if ref not in wanted.hotkeys}
+    keys |= {
+        ids[ref.lower()]: None for ref in before if ref not in wanted.hotkeys and ref.lower() in ids
+    }
     if not changed and not keys:
-        return state.text
+        return state.text if source == draft_text(state) else source.encode("utf-8")
     return edit.edit(source, {"settings": changed, "hotkeys": keys}).encode("utf-8")
 
 

@@ -35,9 +35,10 @@ class Settings:
     journal_keep: int = opt(50, help="Number of undo batches to keep")
     plugin_paths: list[str] = opt(factory=list, help="Folders or .py files to load plugins from")
     terminal: str = opt(
-        "auto",
+        "cmd",
         choices=("auto", "wt", "pwsh", "powershell", "cmd"),
-        help="Terminal that 'Terminal here' opens",
+        help="What 'Terminal here' opens: cmd (Command Prompt), powershell, pwsh, wt (Windows "
+        "Terminal), or auto (the newest one installed)",
     )
     clear_secrets_after: int = opt(
         60, help="Seconds until a copied secret or password is cleared (0 = never)"

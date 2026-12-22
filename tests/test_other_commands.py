@@ -495,7 +495,7 @@ class TestLaunch:
 
         assert Terminal.argv("wt", "C:\\x") == ["wt.exe", "-d", "C:\\x"]
         assert Terminal.argv("pwsh", "C:\\x")[0] == "pwsh.exe"
-        assert Terminal.argv("cmd", "C:\\x")[-1] == "/K"
+        assert Terminal.argv("cmd", "C:\\x") == ["cmd.exe"]
         assert Terminal.argv("auto", "C:\\x")
 
     def test_dry_run_starts_nothing(self, run: Runner, tree: Path) -> None:

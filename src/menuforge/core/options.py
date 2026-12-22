@@ -168,8 +168,8 @@ def _scalar(spec: OptionSpec, value: Any) -> Any:
 def coerce(spec: OptionSpec, value: Any) -> Any:
     """Convert a raw value (from CLI, config or a form) to the option's type."""
     if spec.multiple:
-        if value is None:
-            return []
+        if value is None or (value == "" and spec.nullable):
+            return None if spec.nullable else []
         if isinstance(value, str):
             # Leading blanks are separator padding; trailing ones may be meant
             # ("replace:_: " turns underscores into spaces).

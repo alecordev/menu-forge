@@ -1,18 +1,20 @@
 """The settings window. What it reads and saves is in shell/control.py."""
 
 import tkinter as tk
+from collections.abc import Callable
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
-from typing import Any
+from typing import Any, NamedTuple
 
 from menuforge import APP_NAME
-from menuforge.config import model
+from menuforge.config import entries, model
 from menuforge.core import hotkey
 from menuforge.core.options import OptionSpec, build, schema
 from menuforge.core.registry import registry
 from menuforge.errors import MenuForgeError, OptionError
-from menuforge.shell import control, hotkeys
+from menuforge.shell import control, custom, hotkeys
 from menuforge.shell.registry import RegistryBackend
+from menuforge.ui.entry import Ask, EntryWindow
 
 _ON, _OFF = "\u2611 ", "\u2610 "  # a ticked and an empty box
 _LABELS = {
@@ -36,15 +38,21 @@ def _backend() -> RegistryBackend:
     return WinRegistry()
 
 
+class Row(NamedTuple):
+    ref: str  # as in model.refs; empty for a separator
+    entry: model.MenuEntry
+    place: custom.Place
+
+
 class SettingsWindow:
-    def __init__(self, root: tk.Misc, config: Path | None) -> None:
-        self._path = config
+    def __init__(self, root: tk.Misc, config: Path | None, ask: Ask) -> None:
+        self._path, self._ask = config, ask
         self._backend = _backend()
         self._state = control.read(config, self._backend)
         registry.load_plugins(self._state.config.settings.plugin_paths)
         self.window = window = tk.Toplevel(root)
         window.title(f"{APP_NAME} settings")
-        window.minsize(620, 480)
+        window.minsize(700, 500)
         window.columnconfigure(0, weight=1)
         window.rowconfigure(0, weight=1)
         self.tabs = ttk.Notebook(window)
@@ -52,7 +60,7 @@ class SettingsWindow:
         self._values: dict[str, tk.Variable] = {}
         self._shown: dict[str, bool] = {}
         self._keys: dict[str, str] = {}
-        self._rows: dict[str, tuple[str, model.MenuEntry]] = {}  # tree row -> (ref, entry)
+        self._rows: dict[str, Row] = {}
         self._build_menus()
         self._build_general()
         self._build_windows()
@@ -75,7 +83,8 @@ class SettingsWindow:
     def _build_menus(self) -> None:
         frame = self._tab(
             "Menu entries",
-            "Tick what the menus should show. Double-click the second column to set keys.",
+            "Tick what the menus should show. What you untick stays here, so you can tick it again "
+            "later. Double-click an entry to edit it.",
         )
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(1, weight=1)
@@ -95,10 +104,18 @@ class SettingsWindow:
         self.tree.bind("<<TreeviewSelect>>", lambda _event: self._selected())
         buttons = ttk.Frame(frame)
         buttons.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        self.toggle_button = ttk.Button(buttons, text="Show or hide", command=self.toggle)
-        self.toggle_button.pack(side="left")
-        self.keys_button = ttk.Button(buttons, text="Keyboard shortcut...", command=self.ask_keys)
-        self.keys_button.pack(side="left", padx=8)
+        self.buttons = {}
+        for name, text, action in (
+            ("add", "Add...", self.add),
+            ("edit", "Edit...", self.edit),
+            ("delete", "Delete", self.delete),
+            ("up", "Move up", lambda: self.move(-1)),
+            ("down", "Move down", lambda: self.move(1)),
+            ("toggle", "Show or hide", self.toggle),
+            ("keys", "Keyboard shortcut...", self.ask_keys),
+        ):
+            self.buttons[name] = ttk.Button(buttons, text=text, command=action)
+            self.buttons[name].pack(side="left", padx=(0, 6))
 
     def _build_general(self) -> None:
         frame = self._tab("General", "Point at a setting to see what it does.")
@@ -157,7 +174,7 @@ class SettingsWindow:
         )
         ttk.Label(
             frame,
-            text="New entries, icons and Send To entries are added in the settings file.",
+            text="The settings file has everything, with explanations, if you prefer to edit it.",
             foreground="#555555",
         ).grid(row=6, column=0, sticky="w", pady=(10, 0))
 
@@ -181,38 +198,45 @@ class SettingsWindow:
         # Its own switch only: an entry in a submenu that is off keeps its tick.
         self._shown = {ref: entry.enabled for ref, entry, _shown in model.refs(state.config)}
         self._keys = dict(state.config.hotkeys)
+        self._draft = control.draft_text(state)
+        self._config = custom.parse(self._draft, state.path)
         self.menu.set(state.menu)
         self.hotkeys.set(state.hotkeys)
         self.sendto.set(state.sendto)
         self._fill_tree()
         self._before = self._collect()
 
-    def _fill_tree(self) -> None:
+    def _fill_tree(self, select: custom.Place | None = None) -> None:
         self.tree.delete(*self.tree.get_children())
         self._rows.clear()
-        config = self._state.config
+        config = self._config
         refs = {id(entry): ref for ref, entry, _shown in model.refs(config)}
-        for title, entries in (
-            (config.settings.menu_title, config.menu),
-            (config.settings.quick_title, config.quick),
-            ("Send to", config.sendto),
-        ):
-            if entries:
-                top = self.tree.insert("", "end", text=title, open=True)
-                self._add(top, entries, refs)
+        tops = {
+            root: self.tree.insert("", "end", text=title, open=True)
+            for root, title in self._menus().items()
+            if getattr(config, root)
+        }
+        rows: dict[custom.Place, str] = {}
+        for place, entry in custom.places(config):
+            above = rows.get(place[:-1]) or tops[place[0]]
+            row = rows[place] = self.tree.insert(above, "end")
+            self._rows[row] = Row(refs.get(id(entry), ""), entry, place)
         self._refresh()
+        if select in rows:
+            self.tree.see(rows[select])
+            self.tree.focus(rows[select])
+            self.tree.selection_set(rows[select])
         self._selected()
 
-    def _add(self, parent: str, entries: list[model.MenuEntry], refs: dict[int, str]) -> None:
-        for entry in entries:
-            if entry.separator:
-                continue
-            row = self.tree.insert(parent, "end")
-            self._rows[row] = (refs[id(entry)], entry)
-            self._add(row, entry.items, refs)
+    def _menus(self) -> dict[str, str]:
+        settings = self._config.settings
+        return {"menu": settings.menu_title, "quick": settings.quick_title, "sendto": "Send to"}
 
     def _refresh(self) -> None:
-        for row, (ref, entry) in self._rows.items():
+        for row, (ref, entry, _place) in self._rows.items():
+            if entry.separator:
+                self.tree.item(row, text="\u2500" * 12, tags="off")
+                continue
             title = entry.title or self._title(entry.command)
             on = self._shown[ref]
             tags = (
@@ -228,53 +252,157 @@ class SettingsWindow:
         except MenuForgeError:  # gone; saving then says so
             return command
 
-    def _current(self) -> tuple[str, model.MenuEntry] | None:
+    def _current(self) -> "Row | None":
         chosen = self.tree.selection()
         return self._rows.get(chosen[0]) if chosen else None
 
     def _selected(self) -> None:
         found = self._current()
-        can_have_keys = found and hotkeys.can_have_keys(self._state.config, found[1])
-        self.toggle_button.state(["!disabled" if found else "disabled"])
-        self.keys_button.state(["!disabled" if can_have_keys else "disabled"])
+        entry = found.entry if found else None
+        index, count = 0, 0
+        if found:
+            above = found.place[:-1]
+            index = found.place[-1]
+            count = sum(place[:-1] == above for place, _entry in custom.places(self._config))
+        for name, on in {
+            "edit": entry and not entry.separator,
+            "delete": entry,
+            "up": entry and index > 0,
+            "down": entry and index < count - 1,
+            "toggle": entry and not entry.separator,
+            "keys": entry and not entry.separator and hotkeys.can_have_keys(self._config, entry),
+        }.items():
+            self.buttons[name].state(["!disabled" if on else "disabled"])
 
     # -- actions ---------------------------------------------------------------
 
+    def _on_box(self, event: Any) -> bool:
+        """Whether a click is on the box itself, the first bit of an entry's text."""
+
+        def on_text(x: int) -> bool:
+            return bool(self.tree.identify_element(x, event.y).endswith("text"))
+
+        return (
+            self.tree.identify_row(event.y) in self._rows
+            and self.tree.identify_column(event.x) == "#0"
+            and on_text(event.x)
+            and not on_text(event.x - 18)
+        )
+
     def _click(self, event: Any) -> None:
-        """One click on the box itself is enough. It is the first bit of an entry's text."""
-        row, wide = self.tree.identify_row(event.y), 18
-        near = self.tree.identify_element(event.x, event.y).endswith("text")
-        if row in self._rows and near and self.tree.identify_column(event.x) == "#0":
-            left = self.tree.identify_element(event.x - wide, event.y)
-            if not left.endswith("text"):
-                self.tree.selection_set(row)
-                self.toggle()
+        if self._on_box(event):
+            self.tree.selection_set(self.tree.identify_row(event.y))
+            self.toggle()
 
     def _double_click(self, event: Any) -> str | None:
         if not self.tree.identify_row(event.y) or not self._current():
             return None  # a menu title: let it fold
         if self.tree.identify_column(event.x) == "#1":
             self.ask_keys()
+        elif not self._on_box(event):
+            self.edit()
         else:
-            self.toggle()
+            self.toggle()  # the second of two clicks on the box
         return "break"
 
     def toggle(self) -> None:
+        found = self._current()
+        if not found or found.entry.separator:
+            return
+        self._shown[found.ref] = on = not self._shown[found.ref]
+        if on and not found.entry.enabled:  # the file itself says "enabled = false"
+            try:
+                self._change(custom.switch_on(self._draft, found.place), found.place, same=True)
+            except MenuForgeError as exc:
+                self._shown[found.ref] = False
+                self._error(str(exc))
+        self._refresh()
+
+    def _change(self, text: str, select: custom.Place | None, *, same: bool = False) -> None:
+        """Go on with a new draft. ``same``: every entry is still where it was, so its tick
+        and keys stay even if its reference is another one now."""
+        config = custom.parse(text, self._state.path)
+        before = {row.place: row.ref for row in self._rows.values()}
+        refs = {id(entry): ref for ref, entry, _shown in model.refs(config)}
+        shown = {}
+        for place, entry in custom.places(config):
+            if ref := refs.get(id(entry)):
+                old = before[place] if same else ref
+                shown[ref] = self._shown.get(old, entry.enabled)
+        self._draft, self._config, self._shown = text, config, shown
+        self._keys = {ref: keys for ref, keys in self._keys.items() if ref in shown}
+        self._fill_tree(select)
+
+    def add(self) -> None:
+        names = self._menus()
+        found = self._current()
+        places: dict[str, custom.Place] = {names[root]: (root,) for root in ("menu", "quick")}
+        for place, entry in custom.places(self._config):
+            if entry.is_submenu:
+                above = next(name for name, p in places.items() if p == place[:-1])
+                places[f"{above} > {entry.title}"] = place
+        places[names["sendto"]] = ("sendto",)
+        if found:  # offer the menu that is selected first
+            near = found.place if found.entry.is_submenu else found.place[:-1]
+            places = dict(sorted(places.items(), key=lambda pair: pair[1] != near))
+
+        def done(dialog: EntryWindow, item: custom.Item) -> None:
+            parent = places[dialog.place.get()]
+            text = custom.add(self._draft, self._state.path, parent, item, dialog.submenu.get())
+            self._change(text, None)
+            last = max(p for p, _e in custom.places(self._config) if p[: len(parent)] == parent)
+            self._fill_tree(last)
+
+        self.dialog = EntryWindow(self.window, self._ask, done, places=places)
+
+    def edit(self) -> None:
+        found = self._current()
+        if not found or found.entry.separator:
+            return
+
+        def done(_dialog: EntryWindow, item: custom.Item) -> None:
+            text = custom.change(self._draft, self._state.path, found.place, item)
+            self._change(text, found.place, same=True)
+
+        sendto = found.place[0] == "sendto"
+        self.dialog = EntryWindow(self.window, self._ask, done, found.entry, sendto=sendto)
+
+    def delete(self) -> None:
+        if not (found := self._current()):
+            return
+        place = custom.whole(self._config, found.place)
+        entry = dict(custom.places(self._config))[place]
+        if not entry.separator:
+            name = entry.title or self._title(entry.command)
+            count = sum(1 for e in entry.walk() if e.command)
+            what = f"the submenu '{name}' with {count} entries" if entry.is_submenu else f"'{name}'"
+            question = f"Delete {what}?\n\nTo keep it for later, untick it instead."
+            if not messagebox.askyesno(APP_NAME, question, parent=self.window, default="no"):
+                return
+        self._try(lambda: custom.delete(self._draft, self._state.path, place), None)
+
+    def move(self, step: int) -> None:
         if found := self._current():
-            self._shown[found[0]] = not self._shown[found[0]]
-            self._refresh()
+            place = (*found.place[:-1], found.place[-1] + step)
+            self._try(lambda: entries.move(self._draft, found.place, step), place)
+
+    def _try(self, make: Callable[[], str], select: custom.Place | None) -> None:
+        try:
+            self._change(make(), select)
+        except MenuForgeError as exc:
+            self._error(str(exc))
 
     def ask_keys(self) -> None:
-        if self.keys_button.instate(["disabled"]) or not (found := self._current()):
+        if self.buttons["keys"].instate(["disabled"]) or not (found := self._current()):
             return
         answer = simpledialog.askstring(
             "Keyboard shortcut",
             "Keys, for example Ctrl+Alt+U. Leave empty for none.",
-            initialvalue=self._keys.get(found[0], ""),
+            initialvalue=self._keys.get(found.ref, ""),
             parent=self.window,
         )
         if answer is not None:
-            self.set_keys(found[0], answer)
+            self.set_keys(found.ref, answer)
 
     def set_keys(self, ref: str, text: str) -> None:
         if not text.strip():
@@ -302,6 +430,7 @@ class SettingsWindow:
             menu=self.menu.get(),
             install_hotkeys=self.hotkeys.get(),
             sendto=self.sendto.get(),
+            draft=self._draft,
         )
 
     def save(self) -> bool:

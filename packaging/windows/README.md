@@ -43,7 +43,7 @@ Start-up is the median of seven runs; expect it to vary by a few hundredths of a
 
 | Build | Size | Files | Start-up (`--version`) |
 |---|---|---|---|
-| Folder (default) | 45.1 MB | 240 | 0.11 s |
+| Folder (default) | 45.2 MB | 240 | 0.11 s |
 | Folder, `-Lean` (earlier build) | 29.9 MB | 221 | 0.10 s |
 | Folder, `-Small` (earlier build) | 22.2 MB | not counted | not measured |
 | `-OneFile -Lean` | 11.4 MB per program | 2 | 1.00 s |

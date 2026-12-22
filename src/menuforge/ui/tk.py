@@ -121,7 +121,7 @@ class TkUI:
     def open_settings(self, config: Path | None) -> None:
         from menuforge.ui.settings import SettingsWindow
 
-        self._call(lambda: self._modal(SettingsWindow(self.root, config).window))
+        self._call(lambda: self._modal(SettingsWindow(self.root, config, self._form).window))
 
     # -- form ----------------------------------------------------------------
 

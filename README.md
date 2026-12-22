@@ -169,7 +169,8 @@ Swaps and chains (`a→b`, `b→a`) are handled; an existing file is never overw
 
 **MenuForge Quick > Settings...** (or `menuforge settings`) opens a window with:
 
-- **Menu entries**: tick what the menus show, and give entries a keyboard shortcut;
+- **Menu entries**: tick what the menus show, add, edit, move and delete entries, and give them a
+  keyboard shortcut;
 - **General**: every option of `[settings]`;
 - **Windows**: whether the menus, keyboard shortcuts and "Send to" entries are installed, and a
   button that checks for problems.
@@ -180,7 +181,21 @@ file that change, so your comments and layout stay; a file it cannot edit safely
 there is no file yet, it writes the commented default one first. The files are copied before each
 save, and `menuforge config restore` goes back (run it again to undo that).
 
-New entries, icons and Send To entries are still added in the file.
+**Untick an entry to hide it and keep it**: it stays in the list with all its options, and ticking
+it brings it back. *Delete* removes it from the file.
+
+**Add...** makes a new entry in either menu, in a submenu (also a new one) or in "Send to". It runs
+any program or command, typed as one line, or one of MenuForge's own commands with options you set:
+
+| Command | Tick | What it does |
+|---|---|---|
+| `code {paths}` | | opens everything selected in one program |
+| `git status` | Keep its window open | shows the result in a Command Prompt in that folder |
+| `dir \| more` | In Command Prompt (automatic) | commands of Command Prompt itself, and `\|`, `>`, `&&` |
+
+`{paths}`, `{folder}` and the rest are listed under [Template variables](#template-variables-exec).
+Write what you want passed: a command without `{paths}` gets no file names. Passwords cannot be
+stored in an entry. Nothing is written until you press *Save*.
 
 ## Configuration
 
@@ -227,6 +242,10 @@ name = "Backup folder"
 command = "copy-to"
 options = { to = "D:\\Backup", conflict = "newer" }
 ```
+
+**Terminal here** opens Command Prompt in the folder you clicked. `terminal` in `[settings]` (or
+the *General* tab) changes that: `cmd`, `powershell`, `pwsh`, `wt` (Windows Terminal) or `auto` (the
+newest one installed). One entry can differ from the rest with `options = { shell = "wt" }`.
 
 Entry keys: `id`, `title`, `command`, `options` (presets), `ask` (options to always ask for),
 `icon`, `preview`, `enabled`, `when`, `separator`, `items`.
@@ -300,7 +319,7 @@ switches it on again; `config list`, `config validate`, `shell install` and `doc
 so. Give it an `id` and the title no longer matters.
 
 The switched-off references are kept in `menuforge.state.json` next to the config file; your
-TOML is never rewritten. This also works with the built-in default menu, before you have
+TOML is not touched by this. It also works with the built-in default menu, before you have
 a config file. `enabled = false` in the TOML still works and wins.
 
 In the GUI, options a command marks as essential are asked in a generated dialog unless the
@@ -309,7 +328,14 @@ entry presets them. In a dialog, list values are separated with `;`.
 ### Template variables (`exec`)
 
 `args` is a list, so paths never need quoting. `{paths}` or `{names}` alone in an element
-expands to one argument per selected item.
+expands to one argument per selected item. Without `args` the program gets `{paths}`; `args = []`
+passes nothing.
+
+`shell = true` runs the line in Command Prompt, and `keep_open = true` also leaves its window open.
+There, an argument that is only `|`, `||`, `&`, `&&`, `<`, `>`, `>>`, `2>`, `2>>` or `2>&1` works as
+usual; everything else is passed as plain text, so a file called `a&b` or `%x%` cannot run
+anything. For the same reason write `{env:NAME}`, not `%NAME%`. A file name with a line break or
+quote is refused, and so is a line over 8000 characters (use `{pathsfile}`).
 
 | Variable | Meaning |
 |---|---|

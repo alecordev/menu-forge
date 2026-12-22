@@ -24,7 +24,12 @@ def started(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
         calls.append({"argv": argv, **kwargs})
         return 0
 
+    def fake_line(line: str, *, keep: bool = False, **kwargs: object) -> int:
+        assert not line and keep
+        return fake_start(["cmd.exe"], **kwargs)
+
     monkeypatch.setattr(launch, "start", fake_start)
+    monkeypatch.setattr(launch, "start_line", fake_line)
     return calls
 
 
@@ -32,7 +37,7 @@ class TestTerminal:
     def test_folder_and_file_selection(self, run: Runner, tree: Path, started: list[dict]) -> None:
         run("terminal", [tree], shell="cmd")
         run("terminal", [tree / "a.txt"], shell="pwsh", admin=True)
-        assert started[0]["cwd"] == str(tree) and started[0]["argv"][-1] == "/K"
+        assert started[0]["cwd"] == str(tree) and started[0]["argv"] == ["cmd.exe"]
         assert started[0]["flags"] == launch._NEW_CONSOLE and started[0]["admin"] is False
         assert started[1]["cwd"] == str(tree), "a file opens its folder"
         assert started[1]["argv"][0] == "pwsh.exe" and started[1]["admin"] is True
@@ -41,12 +46,12 @@ class TestTerminal:
         monkeypatch.setattr(launch.programs, "find", lambda name: name if name == "pwsh" else None)
         assert launch.Terminal.argv("auto", "C:\\x")[0] == "pwsh.exe"
         monkeypatch.setattr(launch.programs, "find", lambda name: None)
-        assert launch.Terminal.argv("auto", "C:\\x")[-1] == "/K"
+        assert launch.Terminal.argv("auto", "C:\\x") == ["cmd.exe"]
 
     def test_uses_setting_when_option_is_empty(
         self, run: Runner, tree: Path, started: list[dict]
     ) -> None:
-        run("terminal", [tree])  # Settings().terminal == "auto"
+        run("terminal", [tree])  # Settings().terminal == "cmd"
         assert started and started[0]["argv"]
 
 

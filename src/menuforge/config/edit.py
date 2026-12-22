@@ -9,21 +9,21 @@ import copy
 import dataclasses
 import json
 import tomllib
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from menuforge.errors import ConfigError
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class _Statement:
+class Statement:
     section: str  # "" for anything but a plain [name]
     key: str  # "" for the section header itself
     first: int
     last: int
 
 
-def _statements(lines: list[str]) -> Iterator[_Statement]:
+def statements(lines: list[str]) -> Iterator[Statement]:
     section, at = "", 0
     while at < len(lines):
         text = lines[at].strip()
@@ -34,7 +34,7 @@ def _statements(lines: list[str]) -> Iterator[_Statement]:
             parsed = tomllib.loads(text)
             ((section, content),) = parsed.items()
             section = section if content == {} else ""
-            yield _Statement(section, "", at, at)
+            yield Statement(section, "", at, at)
             at += 1
             continue
         last = at
@@ -46,14 +46,16 @@ def _statements(lines: list[str]) -> Iterator[_Statement]:
                 last += 1
                 if last >= len(lines):
                     raise
-        yield _Statement(section, next(iter(parsed)), at, last)
+        yield Statement(section, next(iter(parsed)), at, last)
         at = last + 1
 
 
-def _toml(value: Any) -> str:
+def toml(value: Any) -> str:
     if isinstance(value, list):
-        return "[" + ", ".join(map(_toml, value)) + "]"
-    if isinstance(value, bool | int):
+        return "[" + ", ".join(map(toml, value)) + "]"
+    if isinstance(value, dict):
+        return "{ " + ", ".join(f"{_key(k)} = {toml(v)}" for k, v in value.items()) + " }"
+    if isinstance(value, bool | int | float):
         return json.dumps(value)
     return json.dumps(str(value), ensure_ascii=False)
 
@@ -71,52 +73,61 @@ def _comment(line: str) -> str:
     return ""
 
 
-def _set(lines: list[str], section: str, key: str, value: Any) -> None:
-    """Set a key, or remove it when ``value`` is None."""
-    there = [s for s in _statements(lines) if s.section == section]
+def _key(name: str) -> str:
+    return name if name.replace("_", "").replace("-", "").isalnum() else toml(name)
+
+
+def put(lines: list[str], there: list[Statement], key: str, value: Any, indent: str = "") -> None:
+    """Set a key among the statements of one table, or remove it when ``value`` is None."""
     found = next((s for s in there if s.key == key), None)
     if found is None:
-        if value is None:
-            return
-        name = key if key.replace("_", "").replace("-", "").isalnum() else json.dumps(key)
-        if not there:
-            while lines and not lines[-1].strip():
-                lines.pop()
-            lines += [*([""] if lines else []), f"[{section}]", f"{name} = {_toml(value)}", ""]
-        else:
-            lines.insert(there[-1].last + 1, f"{name} = {_toml(value)}")
+        if value is not None:
+            lines.insert(there[-1].last + 1, f"{indent}{_key(key)} = {toml(value)}")
         return
     if value is None:
         del lines[found.first : found.last + 1]
         return
     line = lines[found.first]
     comment = _comment(line) if found.first == found.last else ""
-    lines[found.first : found.last + 1] = [f"{line[: line.index('=') + 1]} {_toml(value)}{comment}"]
+    lines[found.first : found.last + 1] = [f"{line[: line.index('=') + 1]} {toml(value)}{comment}"]
+
+
+def proven(text: str, change: Callable[[list[str], dict[str, Any]], None]) -> str:
+    """Let ``change`` edit the lines and, separately, the data; both must come to the same."""
+    newline = "\r\n" if "\r\n" in text else "\n"
+    text = text.replace("\r\n", "\n")
+    try:
+        lines, wanted = text.split("\n"), copy.deepcopy(tomllib.loads(text))
+        change(lines, wanted)
+        result = "\n".join(lines)
+        same = tomllib.loads(result) == wanted
+    except (ValueError, LookupError, AttributeError, TypeError):
+        same = False
+    if not same:
+        raise ConfigError(
+            "the configuration file is laid out in a way that cannot be edited safely from here; "
+            "nothing was changed. Edit it by hand: menuforge config edit"
+        )
+    return result.replace("\n", newline)
 
 
 def edit(text: str, changes: Mapping[str, Mapping[str, Any]]) -> str:
     """``changes`` is {section: {key: value, or None to remove it}}."""
-    newline = "\r\n" if "\r\n" in text else "\n"
-    text = text.replace("\r\n", "\n")
-    refusal = ConfigError(
-        "the configuration file is laid out in a way that cannot be edited safely from here; "
-        "nothing was changed. Edit it by hand: menuforge config edit"
-    )
-    try:
-        wanted = copy.deepcopy(tomllib.loads(text))
-        lines = text.split("\n")
+
+    def change(lines: list[str], data: dict[str, Any]) -> None:
         for section, values in changes.items():
-            table = wanted.setdefault(section, {}) if values else {}
+            table = data.setdefault(section, {}) if values else {}
             for key, value in values.items():
-                _set(lines, section, key, value)
+                there = [s for s in statements(lines) if s.section == section]
+                if not there and value is not None:
+                    while lines and not lines[-1].strip():
+                        lines.pop()
+                    lines += [*([""] if lines else []), f"[{section}]", ""]
+                    there = [s for s in statements(lines) if s.section == section]
+                put(lines, there, key, value)
                 if value is None:
                     table.pop(key, None)
                 else:
                     table[key] = value
-        result = "\n".join(lines)
-        same = tomllib.loads(result) == wanted
-    except (tomllib.TOMLDecodeError, ValueError, AttributeError, TypeError):
-        raise refusal from None
-    if not same:
-        raise refusal
-    return result.replace("\n", newline)
+
+    return proven(text, change)

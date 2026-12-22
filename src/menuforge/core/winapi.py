@@ -671,14 +671,15 @@ def is_admin() -> bool:
     return bool(_dll("shell32").IsUserAnAdmin())
 
 
-def run_elevated(program: str, args: list[str], cwd: str | None = None) -> None:
-    """Start a program through the UAC prompt."""
+def run_elevated(program: str, args: list[str] | str, cwd: str | None = None) -> None:
+    """Start a program through the UAC prompt. A text is passed on as it is (see core.cmdline)."""
     shell32 = _dll("shell32")
     shell32.ShellExecuteW.argtypes = [
         wt.HWND, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, ctypes.c_int,
     ]  # fmt: skip
     shell32.ShellExecuteW.restype = wt.HINSTANCE
-    result = shell32.ShellExecuteW(None, "runas", program, subprocess.list2cmdline(args), cwd, 1)
+    line = args if isinstance(args, str) else subprocess.list2cmdline(args)
+    result = shell32.ShellExecuteW(None, "runas", program, line, cwd, 1)
     if (result or 0) <= 32:
         raise OSError(f"could not start elevated: {program}")
 

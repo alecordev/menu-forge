@@ -69,10 +69,11 @@ On Windows 11 every step below starts with *Show more options* (or Shift+F10).
 ## Administrator prompt
 
 - [ ] **12.** Shift+right-click the empty area of `files`, **Terminal here (administrator)**.
-      Windows asks for permission and names Windows PowerShell, Windows Terminal or the shell you
+      Windows asks for permission and names Windows Command Processor, or the terminal you
       chose, never a program from the test folder. Answer **No**: nothing opens, and MenuForge
       says so or stays quiet, but does not crash.
-- [ ] **13.** Again, answer **Yes**: an elevated terminal opens in the `files` folder. Close it.
+- [ ] **13.** Again, answer **Yes**: an elevated Command Prompt opens in the `files` folder. Close it.
+      Without Shift, **Terminal here** opens a normal one in the same folder.
 
 ## Clean up
 
@@ -88,10 +89,13 @@ After the trial, because saving in this window changes the menu for real (and he
       tick the **Menus** and **Keyboard shortcuts**; *Save*. Right-click empty space in a folder:
       **MenuForge Quick** has no Timestamp.
 - [ ] **17.** Press Ctrl+Alt+U in any program and paste: a UUID (the first time can take a second).
+- [ ] **17a.** *Add...* an entry: name `List`, menu *MenuForge Quick*, command `dir`, tick *Keep its
+      window open*; OK, *Save*. Right-click empty space, **List**: a Command Prompt shows that
+      folder. Untick the entry, *Save*: gone from the menu, still in the window. *Delete* it.
 - [ ] **18.** Untick both again and *Save*. The menus are gone, Ctrl+Alt+U does nothing, and
       *MenuForge Quick* is gone from the Start menu.
-- [ ] **19.** `& $mf config restore` twice: the first time brings the settings of step 16 back, the
-      second time those of step 18. `& $mf uninstall --dry-run` says there is nothing to remove.
+- [ ] **19.** `& $mf config restore` twice: the first time brings the settings before the last save
+      back, the second time the last ones again. `& $mf uninstall --dry-run` says there is nothing to remove.
 
 Then delete the `menuforge-check-...` folder and empty those two files from the Recycle Bin.
 

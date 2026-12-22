@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from menuforge.config import model
-from menuforge.core import journal, paths, programs
+from menuforge.core import cmdline, journal, paths, programs
 from menuforge.core.util import is_temp_name
 from menuforge.core.walk import scan
 from menuforge.errors import MenuForgeError
@@ -85,7 +85,9 @@ def _programs(config: model.Config) -> Iterator[Finding]:
     named = [
         (f"entry '{entry.id}'", str(entry.options["program"]))
         for entry in config.entries()
-        if entry.command == "exec" and isinstance(entry.options.get("program"), str)
+        if entry.command == "exec"
+        and isinstance(program := entry.options.get("program"), str)
+        and program.lower() not in cmdline.INTERNAL
     ]
     if config.settings.terminal != "auto":
         named.append(("settings.terminal", config.settings.terminal))
