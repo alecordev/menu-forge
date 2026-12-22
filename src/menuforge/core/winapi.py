@@ -5,6 +5,7 @@ UnsupportedError off Windows so callers can fail with a clear message.
 """
 
 import ctypes
+import dataclasses
 import os
 import socket
 import subprocess
@@ -161,31 +162,35 @@ def _open_clipboard(user32: Any) -> None:
     raise _last_error("cannot open the clipboard")
 
 
-def clipboard_get_text() -> str:
+def _clipboard_data(kind: int) -> bytes:
+    """What the clipboard, already open, holds in one format."""
     user32, kernel32 = _dll("user32"), _dll("kernel32")
     user32.GetClipboardData.argtypes = [wt.UINT]
     user32.GetClipboardData.restype = wt.HANDLE
     kernel32.GlobalLock.argtypes = [wt.HGLOBAL]
     kernel32.GlobalLock.restype = ctypes.c_void_p
     kernel32.GlobalUnlock.argtypes = [wt.HGLOBAL]
+    kernel32.GlobalSize.argtypes = [wt.HGLOBAL]
+    kernel32.GlobalSize.restype = ctypes.c_size_t
+    handle = user32.GetClipboardData(kind)
+    pointer = kernel32.GlobalLock(handle) if handle else None
+    if not pointer:
+        return b""
+    try:
+        return ctypes.string_at(pointer, kernel32.GlobalSize(handle))
+    finally:
+        kernel32.GlobalUnlock(handle)
+
+
+def clipboard_get_text() -> str:
+    user32 = _dll("user32")
     _open_clipboard(user32)
     try:
-        handle = user32.GetClipboardData(CF_UNICODETEXT)
-        if not handle:
-            return ""
-        pointer = kernel32.GlobalLock(handle)
-        if not pointer:
-            return ""
-        try:
-            # Bounded by the block size: the data need not be NUL-terminated.
-            kernel32.GlobalSize.argtypes = [wt.HGLOBAL]
-            kernel32.GlobalSize.restype = ctypes.c_size_t
-            raw = ctypes.string_at(pointer, kernel32.GlobalSize(handle) & ~1)
-            return raw.decode("utf-16-le", "surrogatepass").split("\0", 1)[0]
-        finally:
-            kernel32.GlobalUnlock(handle)
+        # Bounded by the block size: the data need not be NUL-terminated.
+        raw = _clipboard_data(CF_UNICODETEXT)
     finally:
         user32.CloseClipboard()
+    return raw[: len(raw) & ~1].decode("utf-16-le", "surrogatepass").split("\0", 1)[0]
 
 
 # What password managers set as well. The first asks clipboard programs to look away; the
@@ -195,6 +200,19 @@ _PRIVATE_FORMATS = (
     "CanIncludeInClipboardHistory",
     "CanUploadToCloudClipboard",
 )
+
+
+_MARK_FORMAT = "MenuForge secret"  # says which secret of ours is on the clipboard
+
+
+def _clipboard_format(name: str) -> int:
+    user32 = _dll("user32")
+    user32.RegisterClipboardFormatW.argtypes = [wt.LPCWSTR]
+    user32.RegisterClipboardFormatW.restype = wt.UINT
+    number = int(user32.RegisterClipboardFormatW(name))
+    if not number:
+        raise _last_error("RegisterClipboardFormat")
+    return number
 
 
 def _global_copy(data: bytes) -> int:
@@ -218,21 +236,20 @@ def _global_copy(data: bytes) -> int:
     return handle
 
 
-def clipboard_set_text(text: str, *, private: bool = False) -> None:
-    """``private`` keeps the text out of the clipboard history and the cloud clipboard."""
+def clipboard_set_text(text: str, *, private: bool = False, token: str = "") -> None:
+    """``private`` keeps the text out of the clipboard history and the cloud clipboard.
+    ``token`` marks it for ``clipboard_forget``."""
     user32, kernel32 = _dll("user32"), _dll("kernel32")
     kernel32.GlobalFree.argtypes = [wt.HGLOBAL]
     user32.SetClipboardData.argtypes = [wt.UINT, wt.HANDLE]
     user32.SetClipboardData.restype = wt.HANDLE
-    user32.RegisterClipboardFormatW.argtypes = [wt.LPCWSTR]
-    user32.RegisterClipboardFormatW.restype = wt.UINT
     # The marks go first: if one cannot be set, the text must not get there either.
-    items: list[tuple[int, bytes]] = []
-    for name in _PRIVATE_FORMATS if private else ():
-        number = user32.RegisterClipboardFormatW(name)
-        if not number:
-            raise _last_error("RegisterClipboardFormat")
-        items.append((number, bytes(4)))  # a DWORD 0: no
+    items: list[tuple[int, bytes]] = [
+        (_clipboard_format(name), bytes(4))  # a DWORD 0: no
+        for name in (_PRIVATE_FORMATS if private else ())
+    ]
+    if token:
+        items.append((_clipboard_format(_MARK_FORMAT), token.encode("ascii") + b"\0"))
     # surrogatepass: file names may contain lone surrogates.
     items.append((CF_UNICODETEXT, text.encode("utf-16-le", "surrogatepass") + b"\0\0"))
     # Prepare the memory first, so a failure leaves the clipboard as it was.
@@ -255,6 +272,216 @@ def clipboard_set_text(text: str, *, private: bool = False) -> None:
 
 
 # ------------------------------------------------------------- recycle bin
+
+
+def clipboard_sequence() -> int:
+    """Changes whenever the clipboard does; cheap, and does not open it."""
+    user32 = _dll("user32")
+    user32.GetClipboardSequenceNumber.restype = wt.DWORD
+    return int(user32.GetClipboardSequenceNumber())
+
+
+def clipboard_is_private() -> bool:
+    """Whether what is there was marked as a secret, by MenuForge or a password manager."""
+    user32 = _dll("user32")
+    user32.IsClipboardFormatAvailable.argtypes = [wt.UINT]
+    return bool(user32.IsClipboardFormatAvailable(_clipboard_format(_PRIVATE_FORMATS[0])))
+
+
+def _holds(token: str) -> bool:
+    mark = _clipboard_data(_clipboard_format(_MARK_FORMAT))
+    return bool(token) and mark.split(b"\0", 1)[0] == token.encode("ascii")
+
+
+def clipboard_has(token: str) -> bool:
+    user32 = _dll("user32")
+    _open_clipboard(user32)
+    try:
+        return _holds(token)
+    finally:
+        user32.CloseClipboard()
+
+
+def clipboard_forget(token: str) -> bool:
+    """Empty the clipboard if it still holds what was set with ``token``.
+
+    It stays open in between, so nothing copied meanwhile can be lost.
+    """
+    user32 = _dll("user32")
+    _open_clipboard(user32)
+    try:
+        return _holds(token) and bool(user32.EmptyClipboard())
+    finally:
+        user32.CloseClipboard()
+
+
+# ------------------------------------------------------- keyboard shortcuts
+
+
+def hotkey_is_free(code: int) -> bool:
+    """Whether no program has taken these keys (``code`` as in core.hotkey)."""
+    user32 = _dll("user32")
+    user32.RegisterHotKey.argtypes = [wt.HWND, ctypes.c_int, wt.UINT, wt.UINT]
+    user32.UnregisterHotKey.argtypes = [wt.HWND, ctypes.c_int]
+    flags = code >> 8
+    # Shortcuts count Shift, Ctrl, Alt as 1, 2, 4; this call has Shift and Alt swapped.
+    modifiers = flags & 2 | (flags & 1) << 2 | (flags & 4) >> 2
+    if user32.RegisterHotKey(None, 1, modifiers, code & 0xFF):
+        user32.UnregisterHotKey(None, 1)
+        return True
+    return ctypes.get_last_error() != 1409  # type: ignore[attr-defined,unused-ignore]
+
+
+def typed_with(code: int) -> str:
+    """The character these keys type on the current keyboard layout, or ""."""
+    user32 = _dll("user32")
+    user32.GetKeyboardLayout.argtypes = [wt.DWORD]
+    user32.GetKeyboardLayout.restype = wt.HANDLE
+    user32.MapVirtualKeyExW.argtypes = [wt.UINT, wt.UINT, wt.HANDLE]
+    user32.ToUnicodeEx.argtypes = [
+        wt.UINT, wt.UINT, ctypes.c_char_p, wt.LPWSTR, ctypes.c_int, wt.UINT, wt.HANDLE,
+    ]  # fmt: skip
+    layout = user32.GetKeyboardLayout(0)
+    held = bytearray(256)
+    for flag, key in ((1, 0x10), (2, 0x11), (4, 0x12)):
+        held[key] = 0x80 if code >> 8 & flag else 0
+    key = code & 0xFF
+    buffer = ctypes.create_unicode_buffer(8)
+    scan = user32.MapVirtualKeyExW(key, 0, layout)
+    # Flag 4: do not disturb an accent the user is in the middle of typing.
+    count = user32.ToUnicodeEx(key, scan, bytes(held), buffer, len(buffer), 4, layout)
+    text = buffer.value[: abs(count)]  # negative: an accent that waits for its letter
+    return text if text.isprintable() else ""
+
+
+# ---------------------------------------------------------------- shortcuts
+
+
+class _ShellLink:
+    """A shortcut in memory: the shell's IShellLinkW object and its IPersistFile side."""
+
+    def __init__(self) -> None:
+        self._ole32 = ole32 = _dll("ole32")
+        ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wt.DWORD]
+        ole32.CLSIDFromString.argtypes = [wt.LPCWSTR, ctypes.c_char_p]
+        ole32.CoCreateInstance.argtypes = [
+            ctypes.c_char_p, ctypes.c_void_p, wt.DWORD, ctypes.c_char_p, ctypes.c_void_p,
+        ]  # fmt: skip
+        self._link, self._file = ctypes.c_void_p(), ctypes.c_void_p()
+
+    def __enter__(self) -> "_ShellLink":
+        # Negative: this thread already chose another mode, which is fine too.
+        self._started = self._ole32.CoInitializeEx(None, 2) >= 0
+        try:
+            kind = self._guid("{00021401-0000-0000-C000-000000000046}")
+            wanted = self._guid("{000214F9-0000-0000-C000-000000000046}")
+            result = self._ole32.CoCreateInstance(kind, None, 1, wanted, ctypes.byref(self._link))
+            self._check(result, "shortcut")
+            wanted = self._guid("{0000010B-0000-0000-C000-000000000046}")
+            self._call(
+                self._link, 0, "shortcut file",
+                (ctypes.c_char_p, wanted), (ctypes.c_void_p, ctypes.byref(self._file)),
+            )  # fmt: skip
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        for thing in (self._file, self._link):
+            if thing:
+                self._call(thing, 2, "")  # Release
+        if self._started:
+            self._ole32.CoUninitialize()
+
+    @staticmethod
+    def _check(result: int, what: str) -> None:
+        if result < 0:
+            code = result & 0xFFFF if result >> 16 & 0x1FFF == 7 else result
+            text = ctypes.FormatError(code)  # type: ignore[attr-defined,unused-ignore]
+            raise OSError(code, f"{what}: {text}")
+
+    def _guid(self, text: str) -> Any:
+        buffer = ctypes.create_string_buffer(16)
+        self._check(self._ole32.CLSIDFromString(text, buffer), text)
+        return buffer
+
+    def _call(self, thing: Any, number: int, what: str, *args: tuple[Any, Any]) -> None:
+        """Call method ``number`` of a COM object with (type, value) pairs."""
+        table = ctypes.cast(thing, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+        kinds = [kind for kind, _value in args]
+        prototype = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *kinds)  # type: ignore[attr-defined,unused-ignore]
+        result = prototype(table[number])(thing, *(value for _kind, value in args))
+        if number != 2:  # Release returns a count
+            self._check(result, what)
+
+    def set(self, number: int, what: str, *args: tuple[Any, Any]) -> None:
+        self._call(self._link, number, what, *args)
+
+    def text(self, number: int, what: str, *more: tuple[Any, Any]) -> str:
+        buffer = ctypes.create_unicode_buffer(32768)
+        self._call(
+            self._link, number, what, (wt.LPWSTR, buffer), (ctypes.c_int, len(buffer)), *more
+        )
+        return buffer.value
+
+    def save(self, path: str) -> None:
+        self._call(self._file, 6, path, (wt.LPCWSTR, path), (wt.BOOL, True))
+
+    def load(self, path: str) -> None:
+        self._call(self._file, 5, path, (wt.LPCWSTR, path), (wt.DWORD, 0))
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Shortcut:
+    target: str
+    arguments: str = ""
+    description: str = ""
+    icon: str = ""
+    icon_index: int = 0
+    folder: str = ""  # what the program starts in
+    hotkey: int = 0  # as in core.hotkey
+
+
+def write_shortcut(path: str, shortcut: Shortcut) -> None:
+    """Create or replace a .lnk file."""
+    with _ShellLink() as link:
+        link.set(20, shortcut.target, (wt.LPCWSTR, shortcut.target))
+        link.set(11, "arguments", (wt.LPCWSTR, shortcut.arguments))
+        link.set(7, "description", (wt.LPCWSTR, shortcut.description))
+        link.set(9, "working folder", (wt.LPCWSTR, shortcut.folder))
+        if shortcut.icon:
+            index = (ctypes.c_int, shortcut.icon_index)
+            link.set(17, "icon", (wt.LPCWSTR, shortcut.icon), index)
+        link.set(13, "keyboard shortcut", (wt.WORD, shortcut.hotkey))
+        link.save(path)
+
+
+def read_shortcut(path: str) -> Shortcut:
+    """What a .lnk file says, as stored: nothing is searched for or repaired."""
+    with _ShellLink() as link:
+        link.load(path)
+        index, keys = ctypes.c_int(), wt.WORD()
+        icon = link.text(16, "icon", (ctypes.c_void_p, ctypes.byref(index)))
+        link.set(12, "keyboard shortcut", (ctypes.c_void_p, ctypes.byref(keys)))
+        return Shortcut(
+            target=link.text(3, "target", (ctypes.c_void_p, None), (wt.DWORD, 4)),  # raw path
+            arguments=link.text(10, "arguments"),
+            description=link.text(6, "description"),
+            icon=icon,
+            icon_index=index.value,
+            folder=link.text(8, "working folder"),
+            hotkey=keys.value,
+        )
+
+
+def notify_shortcut(path: str, *, created: bool) -> None:
+    """Tell Explorer, which watches the keys of Start menu shortcuts."""
+    if not IS_WINDOWS:
+        return
+    shell32 = _dll("shell32")
+    shell32.SHChangeNotify.argtypes = [wt.LONG, wt.UINT, ctypes.c_wchar_p, ctypes.c_void_p]
+    shell32.SHChangeNotify(0x2 if created else 0x4, 0x0005, path, None)  # SHCNE_CREATE, _DELETE
 
 
 class _SHFILEOPSTRUCTW(ctypes.Structure):

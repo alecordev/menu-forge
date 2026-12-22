@@ -396,6 +396,7 @@ class Context:
     clipboard: Clipboard = dataclasses.field(default_factory=SystemClipboard)
     report: Report = dataclasses.field(default_factory=Report)
     journal: Journal | None = None
+    config_path: Path | None = None  # the file the settings came from; None: the usual place
     cancel: threading.Event = dataclasses.field(default_factory=threading.Event)
     fs: FileOps = dataclasses.field(init=False)
 

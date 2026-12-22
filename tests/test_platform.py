@@ -1,9 +1,7 @@
 """Prompters, app directories, the real-registry backend (against a fake winreg),
 Send To shortcut planning and the side-effect-free Win32 wrappers."""
 
-import json
 import os
-import subprocess
 import sys
 import types
 from pathlib import Path
@@ -303,19 +301,15 @@ class TestSendTo:
 
     @pytest.fixture
     def calls(self, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
-        from menuforge.shell import sendto
 
         calls: list[dict] = []
+        real = winapi.write_shortcut
 
-        def fake_run(argv: list[str], **kwargs: object):
-            specs = json.loads(kwargs["env"]["MENUFORGE_SENDTO"])  # type: ignore[index]
-            calls.append({"argv": argv, "specs": specs})
-            for spec in specs:
-                # A real .lnk holds its description as UTF-16; that is how ours are recognised.
-                Path(spec["path"]).write_bytes(spec["description"].encode("utf-16-le"))
-            return subprocess.CompletedProcess(argv, 0, "", "")
+        def write(path: str, shortcut: winapi.Shortcut) -> None:
+            calls.append({"path": path, "shortcut": shortcut})
+            real(path, shortcut)
 
-        monkeypatch.setattr(sendto.subprocess, "run", fake_run)
+        monkeypatch.setattr(winapi, "write_shortcut", write)
         return calls
 
     def test_specs(self, tmp_path: Path) -> None:
@@ -342,10 +336,6 @@ class TestSendTo:
         foreign = folder / "Bluetooth device.lnk"
         foreign.write_bytes(b"not ours")
         assert sendto.sync(model.parse(self.CONFIG), folder) == (1, 0)
-        assert (
-            calls[0]["argv"][0].lower().endswith("\\v1.0\\powershell.exe")
-            and "-NoProfile" in calls[0]["argv"]
-        )
         assert sorted(p.name for p in folder.iterdir()) == [
             "Backup_ here_.lnk",
             "Bluetooth device.lnk",
@@ -353,18 +343,15 @@ class TestSendTo:
         assert sendto.sync(model.parse(self.CONFIG), folder) == (1, 0), "re-sync keeps the shortcut"
         assert sendto.sync(model.parse({}), folder) == (0, 1)
         assert [p.name for p in folder.iterdir()] == ["Bluetooth device.lnk"]
-        assert len(calls) == 2, "nothing to create: PowerShell is not started"
+        assert len(calls) == 1, "a shortcut that is right already is not written again"
 
-    def test_powershell_failure_is_reported(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_failure_is_reported(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         from menuforge.shell import sendto
 
-        monkeypatch.setattr(
-            sendto.subprocess,
-            "run",
-            lambda argv, **kw: subprocess.CompletedProcess(argv, 1, "", "denied"),
-        )
+        def denied(path: str, shortcut: winapi.Shortcut) -> None:
+            raise OSError(5, "denied")
+
+        monkeypatch.setattr(winapi, "write_shortcut", denied)
         with pytest.raises(CommandError, match="denied"):
             sendto.sync(model.parse(self.CONFIG), tmp_path)
 

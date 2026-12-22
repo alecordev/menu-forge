@@ -9,7 +9,7 @@ import pytest
 from menuforge import cli
 from menuforge.config import model
 from menuforge.core import paths, winapi
-from menuforge.shell import apps, backup, menu, removal, sendto
+from menuforge.shell import apps, backup, hotkeys, menu, removal, sendto
 from menuforge.shell import registry as shell_registry
 from menuforge.shell.registry import MemoryRegistry
 from menuforge.ui import prompt
@@ -52,6 +52,7 @@ def install_everything(folder: Path) -> None:
     assert cli.main(["apps", "disable", "*/verb/edit"]) == 0
     assert cli.main(["apps", "disable", "*/handler/Zipper"]) == 0
     (folder / "Zip.lnk").write_bytes(OURS)
+    assert cli.main(["hotkeys", "sync"]) == 0 and (hotkeys.folder() / "UUID.lnk").exists()
 
 
 def test_removes_all_of_ours_and_nothing_else(
@@ -65,6 +66,9 @@ def test_removes_all_of_ours_and_nothing_else(
     assert state(clean) == before
     assert not clean.exists(f"{VERBS}\\edit"), "no empty key is left to become a dead entry"
     assert [p.name for p in folder.iterdir()] == ["Mine.lnk"]
+    assert not hotkeys.folder().exists(), "the folder in the Start menu goes too"
+    (keys,) = backup.backups_dir().glob("*-hotkeys")
+    assert (keys / "UUID.lnk").is_file()
     (kept,) = backup.backups_dir().glob("*-sendto")
     assert (kept / "Zip.lnk").read_bytes() == OURS
 

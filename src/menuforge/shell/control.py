@@ -1,0 +1,208 @@
+"""What the settings window reads and saves. No window code here, so all of it is testable.
+
+Saving is one change: the files, the menu, the keyboard shortcuts and the Send To entries
+all end up as asked for, or all stay as they were.
+"""
+
+import contextlib
+import dataclasses
+import tomllib
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+from menuforge.config import edit, model, saved
+from menuforge.core import lock, paths, winapi
+from menuforge.errors import CommandError, ConfigError, MenuForgeError
+from menuforge.shell import backup, hotkeys, menu, sendto, shortcuts
+from menuforge.shell.registry import RegistryBackend
+
+
+@dataclasses.dataclass(slots=True)
+class State:
+    """How things are: the configuration, the two files behind it, and what is in Windows."""
+
+    path: Path
+    config: model.Config
+    text: bytes | None
+    switches: bytes | None
+    menu: bool
+    hotkeys: bool
+    sendto: bool
+
+
+@dataclasses.dataclass(slots=True)
+class Wanted:
+    settings: Mapping[str, Any]
+    shown: Mapping[str, bool]  # ref, as in model.refs -> switched on
+    hotkeys: Mapping[str, str]  # entry id -> keys
+    menu: bool
+    install_hotkeys: bool
+    sendto: bool
+
+
+def read(path: Path | None, backend: RegistryBackend) -> State:
+    config = model.load(path)
+    path = path or paths.config_path()
+    return State(
+        path=path,
+        config=config,
+        text=saved.read(path),
+        switches=saved.read(model.state_path(path)),
+        menu=bool(menu.owned_keys(backend)),
+        hotkeys=bool(shortcuts.own(hotkeys.folder())),
+        sendto=bool(sendto.own_shortcuts()),
+    )
+
+
+def _new_text(state: State, wanted: Wanted) -> bytes | None:
+    """The TOML file with the changes in it, or what it was when there are none."""
+    source = (state.text or model.default_text().encode()).decode("utf-8")
+    data = tomllib.loads(source)
+    # The file's own spelling of a key counts: "menu-title" and "UUID" are allowed too.
+    names = {key.replace("-", "_"): key for key in data.get("settings", {})}
+    ids = {key.lower(): key for key in data.get("hotkeys", {})}
+    changed = {
+        names.get(name, name): value
+        for name, value in wanted.settings.items()
+        if value != getattr(state.config.settings, name)
+    }
+    before = state.config.hotkeys
+    keys: dict[str, str | None] = {
+        ids.get(ref.lower(), ref): text
+        for ref, text in wanted.hotkeys.items()
+        if before.get(ref) != text
+    }
+    keys |= {ids.get(ref.lower(), ref): None for ref in before if ref not in wanted.hotkeys}
+    if not changed and not keys:
+        return state.text
+    return edit.edit(source, {"settings": changed, "hotkeys": keys}).encode("utf-8")
+
+
+def _new_config(path: Path, text: bytes | None, wanted: Wanted) -> tuple[model.Config, set[str]]:
+    """The configuration as it will be, fully checked, and the refs that are switched off."""
+    if text is None:
+        config = model.parse(tomllib.loads(model.default_text()))
+    else:
+        config = model.parse(tomllib.loads(text.decode("utf-8")), path)
+    off = set()
+    for ref, entry, _shown in model.refs(config):
+        on = wanted.shown.get(ref, True)
+        if on and not entry.enabled:
+            raise ConfigError(
+                f"'{ref}' is switched off in the file itself (enabled = false); change it there"
+            )
+        if not on and entry.enabled:
+            off.add(ref.lower())
+    if problems := model.validate_commands(config):
+        raise ConfigError("\n".join(problems))
+    model.switch_off(config, off)
+    return config, off
+
+
+def save(state: State, wanted: Wanted, backend: RegistryBackend) -> list[str]:
+    """Make everything as ``wanted``. Returns what was done, for the user to read."""
+    try:
+        text = _new_text(state, wanted)
+        config, off = _new_config(state.path, text, wanted)
+        # Whatever can be wrong is found here, before the first change.
+        if wanted.menu:
+            menu.build_plan(config)
+        notes = []
+        if wanted.install_hotkeys:
+            notes = hotkeys.notes(hotkeys.shortcut_specs(config, hotkeys.folder()))
+        if wanted.sendto:
+            sendto.shortcut_specs(config, sendto.sendto_dir())
+    except UnicodeDecodeError:
+        raise ConfigError(f"{state.path}: is not UTF-8 text") from None
+    switches_path = model.state_path(state.path)
+    switches = model.state_bytes(off) if off else None
+    if state.switches is not None and off == model.read_disabled(state.path):
+        switches = state.switches
+    done: list[str] = []
+    undo: list[Callable[[], object]] = []
+    with lock.settings():
+        if (saved.read(state.path), saved.read(switches_path)) != (state.text, state.switches):
+            raise CommandError(
+                "The settings were changed somewhere else in the meantime, so nothing was "
+                "saved. Close this window and open it again."
+            )
+        try:
+            if (text, switches) != (state.text, state.switches):
+                saved.keep(state.path)
+                undo.append(lambda: saved.replace(state.path, state.text))
+                saved.replace(state.path, text)
+                undo.append(lambda: saved.replace(switches_path, state.switches))
+                saved.replace(switches_path, switches)
+                done.append("Settings saved.")
+            _apply_menu(config, wanted.menu, backend, done, undo)
+            _apply_shortcuts(config, wanted, done, undo)
+        except BaseException as exc:
+            problems = []
+            for step in reversed(undo):
+                try:
+                    step()
+                except (MenuForgeError, OSError) as failed:
+                    problems.append(str(failed))
+            with contextlib.suppress(OSError):
+                winapi.notify_shell_changed()
+            if problems:
+                raise CommandError(
+                    f"Saving failed ({exc}) and could not be fully undone: {'; '.join(problems)}. "
+                    f"Copies are in {backup.backups_dir()}"
+                ) from exc
+            if isinstance(exc, MenuForgeError | OSError):
+                raise CommandError(f"Nothing was changed: {exc}") from exc
+            raise
+    return done + notes
+
+
+def _apply_menu(
+    config: model.Config,
+    on: bool,
+    backend: RegistryBackend,
+    done: list[str],
+    undo: list[Callable[[], object]],
+) -> None:
+    before = backup.listing()[:1]
+    if on:
+        menu.install(config, backend)
+    else:
+        menu.uninstall(backend)
+    made = backup.listing()[:1]
+    if made == before:
+        return  # it was right already
+    undo.append(lambda: backup.restore(backend, made[0].stem))
+    winapi.notify_shell_changed()
+    done.append("Explorer menu updated." if on else "Explorer menu removed.")
+
+
+def _apply_shortcuts(
+    config: model.Config, wanted: Wanted, done: list[str], undo: list[Callable[[], object]]
+) -> None:
+    keys_folder, sendto_folder = hotkeys.folder(), sendto.sendto_dir()
+    keys, links = shortcuts.snapshot(keys_folder), shortcuts.snapshot(sendto_folder)
+    listed = saved.read(sendto.manifest())
+
+    def sendto_back() -> None:
+        shortcuts.put_back(sendto.PLACE, sendto_folder, links)
+        saved.replace(sendto.manifest(), listed)
+
+    undo.append(lambda: shortcuts.put_back(hotkeys.PLACE, keys_folder, keys))
+    if wanted.install_hotkeys:
+        hotkeys.sync(config, keys_folder)
+    elif keys:
+        hotkeys.remove(keys_folder)
+    if shortcuts.snapshot(keys_folder) != keys:
+        done.append(
+            "Keyboard shortcuts updated."
+            if wanted.install_hotkeys
+            else "Keyboard shortcuts removed."
+        )
+    undo.append(sendto_back)
+    if wanted.sendto and (config.sendto or links):
+        sendto.sync(config, sendto_folder)
+    elif links:
+        sendto.remove(list(links))
+    if shortcuts.snapshot(sendto_folder) != links:
+        done.append("Send To updated." if wanted.sendto else "Send To shortcuts removed.")

@@ -15,7 +15,7 @@ from menuforge.core import journal, paths, programs
 from menuforge.core.util import is_temp_name
 from menuforge.core.walk import scan
 from menuforge.errors import MenuForgeError
-from menuforge.shell import apps, backup, menu, sendto
+from menuforge.shell import apps, backup, hotkeys, menu, sendto, shortcuts
 from menuforge.shell.registry import RegistryBackend, Tree
 
 _PARKED = re.compile(r"\.mf-[0-9a-f]{12}\.tmp")  # see commands/rename.py
@@ -43,6 +43,7 @@ def examine(
     checks: list[tuple[str, Callable[[], Iterator[Finding]]]] = [
         ("menu", lambda: _menu(config, config_path, backend())),
         ("send to", lambda: _sendto(config)),
+        ("hotkeys", lambda: _hotkeys(config)),
         ("off-switches", lambda: _switches(backend())),
         ("backups", _backups),
         ("undo", _undo),
@@ -160,18 +161,28 @@ def _menu(
 
 
 def _sendto(config: model.Config | None) -> Iterator[Finding]:
-    folder = sendto.sendto_dir()
-    own = {os.path.normcase(path): path for path in sendto.own_shortcuts(folder)}
-    if config is None:
-        return
-    specs = sendto.shortcut_specs(config, folder)
+    if config is not None:
+        folder = sendto.sendto_dir()
+        yield from _shortcuts("send to", folder, sendto.shortcut_specs(config, folder), "sendto")
+
+
+def _hotkeys(config: model.Config | None) -> Iterator[Finding]:
+    if config is not None:
+        folder = hotkeys.folder()
+        yield from _shortcuts("hotkeys", folder, hotkeys.shortcut_specs(config, folder), "hotkeys")
+
+
+def _shortcuts(
+    area: str, folder: Path, specs: list[dict[str, str]], command: str
+) -> Iterator[Finding]:
+    own = {os.path.normcase(path): path for path in shortcuts.own(folder)}
     if not own:
         if specs:
             yield Finding(
-                "send to",
+                area,
                 "note",
-                f"{len(specs)} entries configured, none created",
-                "to have them: menuforge sendto sync",
+                f"{len(specs)} configured, none created",
+                f"to have them: menuforge {command} sync",
             )
         return
     wanted = {os.path.normcase(spec["path"]): spec for spec in specs}
@@ -180,17 +191,17 @@ def _sendto(config: model.Config | None) -> Iterator[Finding]:
     wrong += [
         f"{Path(path).stem} (out of date)"
         for key, path in own.items()
-        if key in wanted and not sendto.is_current(wanted[key])
+        if key in wanted and not shortcuts.is_current(wanted[key])
     ]
     if wrong:
         yield Finding(
-            "send to",
+            area,
             "problem",
             f"shortcuts differ from the configuration or start another copy: {', '.join(wrong)}",
-            "menuforge sendto sync",
+            f"menuforge {command} sync",
         )
     else:
-        yield Finding("send to", "ok", f"{len(own)} shortcut(s) match the configuration")
+        yield Finding(area, "ok", f"{len(own)} shortcut(s) match the configuration")
 
 
 def _switches(backend: RegistryBackend) -> Iterator[Finding]:

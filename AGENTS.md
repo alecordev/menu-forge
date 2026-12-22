@@ -53,7 +53,7 @@ this file) updated when behaviour or contracts changed.
 
 ```
 src/menuforge/
-  cli.py                 CLI. Reserved words: commands help shell sendto apps config undo doctor uninstall
+  cli.py                 CLI. Reserved words: commands help shell sendto hotkeys apps config undo doctor uninstall
   errors.py              MenuForgeError hierarchy (messages are shown to users verbatim)
   core/
     options.py           opt() + schema(): one declaration drives CLI flags, GUI form, config validation
@@ -62,6 +62,7 @@ src/menuforge/
     registry.py          lazy command registry + plugin loading
     lock.py              locks between processes (named mutexes): settings, undo, sync folders
     programs.py          finds programs without looking in the current folder
+    hotkey.py            "Ctrl+Alt+U" <-> the number a Windows shortcut stores
     recycling.py         what the Recycle Bin of a drive accepts (reads the registry, never writes)
     walk.py              os.scandir traversal, Matcher (glob include/exclude)
     parallel.py          pmap(): bounded, lazy thread-pool map
@@ -71,6 +72,8 @@ src/menuforge/
     clipboard.py paths.py util.py
   config/
     model.py             strict TOML loader -> Config/Settings/MenuEntry/When
+    edit.py              changes values in the user's TOML, line by line, and proves the result
+    saved.py             copies of the settings files, and `config restore`
     default.toml         the default menu; also the documentation of the config format
   commands/              one module per family; __init__.py is ONLY the lazy name table
   shell/
@@ -78,11 +81,16 @@ src/menuforge/
     menu.py              build_plan() pure function -> registry keys; install/uninstall
     launcher.py          what Explorer runs; merges per-file processes into one selection
     backup.py            capture/save/restore of registry state; guarded() = backup + rollback
-    sendto.py apps.py    "Send to" shortcuts; other programs' menu commands
+    shortcuts.py         .lnk files, all or nothing; used by sendto.py and hotkeys.py
+    apps.py              other programs' menu commands
+    control.py           what the settings window reads and saves (no window code)
+    forget.py            the waiting process that clears a copied secret
     doctor.py            `doctor`: read-only checks, each with its fix
     removal.py           `uninstall`: finds and removes everything above, without the config
   ui/
     prompt.py            Prompter protocol, ConsolePrompter, NullPrompter
+    lazy.py              LazyUI: loads Tk only when there is something to show
+    settings.py          the settings window; its logic is in shell/control.py
     tk.py                TkUI: generated option form, preview/report window, progress
 packaging/windows/       PyInstaller spec, build script and smoke test for the stand-alone
                          build. Self-contained: src/ must never import from or depend on it
@@ -134,7 +142,8 @@ violates one is a bug even if tests pass.
 6. **User interaction only via `ctx.prompter`; clipboard only via `ctx.clipboard`.**
    Commands must work with `NullPrompter` (non-interactive) and may run on a worker thread.
    A generated secret goes through `ctx.clipboard.set_secret` (no clipboard history, no cloud
-   sync) and never into the report, an error message or a log.
+   sync) and never into the report, an error message or a log. It is cleared later only if its
+   token is still on the clipboard, checked and emptied while the clipboard stays open.
 7. **Options are a dataclass of `opt()` fields.** Supported types: `bool`, `int`, `float`,
    `str`, `Path`, `T | None`, `list[T]`. Give every option a `help`. Mark with
    `prompt=True` only the few options a user must supply in the GUI. Validate option
@@ -179,7 +188,8 @@ violates one is a bug even if tests pass.
     a crash; `.jsonl` once finished), checksum lists (GNU `hash *name`), and
     registry backups (`backups/*.json`, `format: 1`), and
     the entry on/off state (`<config>.state.json`: `{"disabled": [refs]}`, written only by
-    `config enable|disable`; the user's TOML is never rewritten by the program).
+    `config enable|disable` and the settings window). The user's TOML is changed only by the
+    settings window, only through `config/edit.py`, and after `saved.keep` made a copy.
     Do not change their meaning; add a new version instead.
 
 ## Adding a command
@@ -209,9 +219,12 @@ moving and overwriting files; treat that accordingly.
   home directory or a drive root "to try it".
 - **Never change the developer's desktop state unless explicitly asked in the current
   conversation:** do not run `menuforge uninstall`, `menuforge shell install|uninstall`, `sendto sync`,
+  `hotkeys sync|remove`, saving in the settings window,
   `apps disable|enable`, do not write the registry, the real clipboard, the Recycle
   Bin or the Send To folder. Use `MemoryRegistry`, `MemoryClipboard`, `NullPrompter` and
   monkeypatching instead. `menuforge shell plan` is safe: it only prints.
+- **Tests that need a window or the clipboard** run in a subprocess on a desktop or window station of
+  their own (`test_settings_window.py`, `test_quick.py`), so the developer never sees or loses anything.
 - **Tests never reach the real Recycle Bin:** the autouse `recycle_bin` fixture replaces it. A test
   that starts a subprocess is not covered by it, so never recycle from one.
 - **`-m system` tests are opt-in** and need the owner's go-ahead: they open windows,

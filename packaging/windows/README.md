@@ -43,10 +43,10 @@ Start-up is the median of seven runs; expect it to vary by a few hundredths of a
 
 | Build | Size | Files | Start-up (`--version`) |
 |---|---|---|---|
-| Folder (default) | 45.0 MB | 240 | 0.11 s |
+| Folder (default) | 45.1 MB | 240 | 0.11 s |
 | Folder, `-Lean` (earlier build) | 29.9 MB | 221 | 0.10 s |
 | Folder, `-Small` (earlier build) | 22.2 MB | not counted | not measured |
-| `-OneFile -Lean` | 11.3 MB per program | 2 | 1.00 s |
+| `-OneFile -Lean` | 11.4 MB per program | 2 | 1.00 s |
 | From source, for comparison | | | 0.17 s |
 
 The default `-OneFile` build (with Pillow and cryptography) was not built or measured.
@@ -140,6 +140,6 @@ These are deliberate; change them in `menuforge.spec` if your needs differ.
   and in the default build image conversion and an
   encrypt/decrypt round trip).
   `-Lean` and `-Small` folder builds passed with an earlier version and were not rebuilt since.
-  **Not verified:** `menuforgew.exe` started by Explorer, the Tk dialogs, and the Recycle Bin in
-  the built form (from source it is, by `pytest -m system -k recycle`); check those by hand with
+  **Not verified:** `menuforgew.exe` started by Explorer or by a keyboard shortcut, the Tk
+  dialogs other than the settings window (seen to open and close), and the Recycle Bin in the built form (from source it is, by `pytest -m system -k recycle`); check those by hand with
   [CHECKLIST.md](CHECKLIST.md).

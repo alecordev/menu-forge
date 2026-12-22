@@ -85,13 +85,15 @@ class TestCommands:
         ctx = run(command, [], **options)
         assert run.clipboard.private and run.clipboard.text
         assert run.clipboard.text not in json.dumps(ctx.report.to_dict())
-        assert ctx.report.counts["ok"] == 1
+        assert ctx.report.counts["ok"] == 2, "copied, and will be cleared"
+        assert run.clipboard.forgets == [("token", 60)]
 
     @pytest.mark.parametrize("command", ["uuid", "timestamp", "secret", "password"])
     def test_dry_run(self, run: Runner, command: str) -> None:
         run.clipboard.text = "mine"
         ctx = run(command, [], dry_run=True)
-        assert run.clipboard.text == "mine" and ctx.report.counts == {"planned": 1}
+        assert run.clipboard.text == "mine" and run.clipboard.forgets == []
+        assert set(ctx.report.counts) == {"planned"}
 
     @pytest.mark.parametrize(("command", "options"), [("uuid", {}), *PRIVATE])
     def test_busy_clipboard_is_reported_without_the_value(
@@ -143,7 +145,13 @@ class TestMenu:
         assert plan[self.ROOT]["MUIVerb"] == "MenuForge Quick"
         titles = [v["MUIVerb"] for k, v in plan.items() if k.startswith(f"{self.ROOT}\\shell\\")
                   and "MUIVerb" in v]  # fmt: skip
-        assert titles == ["UUID", "Secret (hex)", "Secret (URL-safe)", "Password", "Timestamp"]
+        assert titles[:5] == ["UUID", "Secret (hex)", "Secret (URL-safe)", "Password", "Timestamp"]
+        assert titles[5:] == [
+            "Convert copied text",
+            *("Format JSON", "Minify JSON", "Base64 encode", "Base64 decode"),
+            *("URL encode", "URL decode", "Remove formatting", "SHA-256 of the text"),
+            "Settings...",
+        ]
         others = [k for k in plan if "MenuForge.Quick" in k and not k.startswith(self.ROOT)]
         assert others == [], "only on empty space unless asked for"
         assert not any("uuid" in k for k in plan if "MenuForge.Quick" not in k)
@@ -178,7 +186,14 @@ class TestMenu:
     def test_switching_off(self) -> None:
         model.set_enabled(None, ["password"], False)
         assert not any("password" in key for key in self.plan(model.load()))
-        everything = ["uuid", "secret-hex", "secret-url", "timestamp"]
+        everything = [
+            "uuid",
+            "secret-hex",
+            "secret-url",
+            "timestamp",
+            "@convert-copied-text",
+            "settings",
+        ]
         model.set_enabled(None, everything, False)
         assert not any("Quick" in key for key in self.plan(model.load()))
 
@@ -252,8 +267,22 @@ def test_real_clipboard_calls_on_a_clipboard_of_their_own() -> None:
         winapi.clipboard_set_text("secret", private=True)
         assert winapi.clipboard_get_text() == "secret" and marked() == [True] * 3
         assert [value(mark) for mark in marks] == [0, 0, 0]
+        assert winapi.clipboard_is_private() and not winapi.clipboard_has("")
         winapi.clipboard_set_text("normal")
         assert winapi.clipboard_get_text() == "normal" and marked() == [False] * 3
+        assert not winapi.clipboard_is_private()
+
+        from menuforge.shell import forget
+        winapi.clipboard_set_text("one", private=True, token="aa")
+        assert winapi.clipboard_has("aa") and not winapi.clipboard_has("a")
+        forget.run("bb", 0)
+        assert winapi.clipboard_get_text() == "one", "another secret is not touched"
+        forget.run("aa", 0.05)
+        assert winapi.clipboard_get_text() == "" and marked() == [False] * 3
+        winapi.clipboard_set_text("two", private=True, token="cc")
+        winapi.clipboard_set_text("copied since")
+        forget.run("cc", 0)
+        assert winapi.clipboard_get_text() == "copied since"
         print("checked")
     """
     done = subprocess.run(

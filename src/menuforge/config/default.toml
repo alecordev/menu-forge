@@ -33,6 +33,16 @@ journal = true            # enables `menuforge undo`
 journal_keep = 50
 plugin_paths = []         # folders or .py files with extra commands
 terminal = "auto"         # auto | wt | pwsh | powershell | cmd
+clear_secrets_after = 60  # seconds until a copied secret or password is cleared; 0 = never
+
+# ------------------------------------------------------- keyboard shortcuts
+#
+# <entry id> = "<keys>" for any entry that needs no selected file, such as those of [[quick]].
+# At least two of Ctrl, Alt and Shift, and a letter, digit or F1 to F12. Apply with
+# `menuforge hotkeys sync`. Ctrl+Alt is the same as AltGr: avoid what you type with that.
+
+[hotkeys]
+uuid = "Ctrl+Alt+U"
 
 # ---------------------------------------------------------------- clipboard
 
@@ -407,6 +417,73 @@ command = "password"
 [[quick]]
 id = "timestamp"
 command = "timestamp"
+
+# These replace the text you copied with the result.
+[[quick]]
+id = "convert-copied-text"
+title = "Convert copied text"
+
+  [[quick.items]]
+  id = "json-format"
+  title = "Format JSON"
+  command = "clip-convert"
+  options = { to = "json-format" }
+
+  [[quick.items]]
+  id = "json-minify"
+  title = "Minify JSON"
+  command = "clip-convert"
+  options = { to = "json-minify" }
+
+  [[quick.items]]
+  separator = true
+
+  [[quick.items]]
+  id = "base64-encode"
+  title = "Base64 encode"
+  command = "clip-convert"
+  options = { to = "base64-encode" }
+
+  [[quick.items]]
+  id = "base64-decode"
+  title = "Base64 decode"
+  command = "clip-convert"
+  options = { to = "base64-decode" }
+
+  [[quick.items]]
+  id = "url-encode"
+  title = "URL encode"
+  command = "clip-convert"
+  options = { to = "url-encode" }
+
+  [[quick.items]]
+  id = "url-decode"
+  title = "URL decode"
+  command = "clip-convert"
+  options = { to = "url-decode" }
+
+  [[quick.items]]
+  separator = true
+
+  [[quick.items]]
+  id = "plain-text"
+  title = "Remove formatting"
+  command = "clip-convert"
+  options = { to = "plain" }
+
+  [[quick.items]]
+  id = "text-sha256"
+  title = "SHA-256 of the text"
+  command = "clip-convert"
+  options = { to = "sha256" }
+
+[[quick]]
+separator = true
+
+[[quick]]
+id = "settings"
+title = "Settings..."
+command = "settings"
 
 # ---------------------------------------------------------- custom commands
 #

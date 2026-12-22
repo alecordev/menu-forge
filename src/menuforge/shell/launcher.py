@@ -23,7 +23,7 @@ from menuforge.core import paths
 
 if TYPE_CHECKING:
     from menuforge.config.model import Config, MenuEntry
-    from menuforge.ui.tk import TkUI
+    from menuforge.ui.lazy import LazyUI
 
 log = logging.getLogger("menuforge.launcher")
 _POLL = 0.025
@@ -204,7 +204,7 @@ def clean_paths(raw: list[str]) -> list[str]:
     return cleaned
 
 
-def run_entry(config: "Config", entry: "MenuEntry", selection: list[str], ui: "TkUI") -> None:
+def run_entry(config: "Config", entry: "MenuEntry", selection: list[str], ui: "LazyUI") -> None:
     """Ask for missing options, preview if destructive, run, and show the outcome."""
     import threading
 
@@ -236,6 +236,7 @@ def run_entry(config: "Config", entry: "MenuEntry", selection: list[str], ui: "T
             settings=config.settings,
             prompter=ui,
             journal=make_journal(config.settings, cls.name, dry_run),
+            config_path=config.source,
             cancel=cancel,
         )
         ui.run_with_progress(title, lambda: command.execute(ctx, opts), cancel, ctx.report)
@@ -270,7 +271,7 @@ def run_entry(config: "Config", entry: "MenuEntry", selection: list[str], ui: "T
             ui.message(title, str(exc), error=True)
         except Cancelled:
             return
-    if report.failed or cls.informational or config.settings.show_summary:
+    if report.failed or cls.informational or (config.settings.show_summary and report.entries):
         ui.show_report(title, report)
 
 
@@ -285,14 +286,20 @@ def _trim_log(path: Path) -> None:
             os.replace(path, path.with_name(path.name + ".1"))
 
 
-def make_ui() -> "TkUI":
+def make_ui() -> "LazyUI":
     """Create the GUI. Separate so the import stays lazy and tests can substitute a fake."""
-    from menuforge.ui.tk import TkUI
+    from menuforge.ui.lazy import LazyUI
 
-    return TkUI()
+    return LazyUI()
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--forget"]:  # not a click: the process that clears a copied secret
+        from menuforge.shell import forget
+
+        forget.run(argv[1], float(argv[2]))
+        return 0
     parser = argparse.ArgumentParser(prog="menuforge-launcher", description=__doc__)
     parser.add_argument("--entry", required=True)
     parser.add_argument("--target", default="files")
@@ -306,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
     handler = logging.FileHandler(state / "launcher.log", encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(process)d %(levelname)s %(message)s"))
     log.addHandler(handler)
-    ui: TkUI | None = None
+    ui: LazyUI | None = None
 
     def show_error(title: str, text: str) -> None:
         nonlocal ui
@@ -336,12 +343,13 @@ def main(argv: list[str] | None = None) -> int:
                     return _DEFAULT_DEBOUNCE
                 return max(loaded[0].settings.debounce_ms, 0) / 1000
 
-            if args.target == "sendto":
+            if args.target in ("sendto", "background", "hotkey"):
+                # One process with everything in it: no other files are coming, so do not wait.
                 settle_time()
-                selection: list[str] | None = received  # Explorer already passed everything
+                selection: list[str] | None = received
             else:
                 selection = collect(args.entry, received, settle_time)
-            if not selection:
+            if not selection and args.target != "hotkey":  # a key press selects nothing
                 return 0
             if failure:
                 raise failure[0]
@@ -359,9 +367,10 @@ def main(argv: list[str] | None = None) -> int:
                 raise MenuForgeError(
                     f"'{entry.title or entry.id}' is switched off in the configuration, so "
                     "nothing was done.\n\nRun 'menuforge shell install' (or 'sendto sync') to "
-                    "remove it from the menu, or switch it on again with 'menuforge config enable'."
+                    "remove it from the menu ('hotkeys sync' for its keys), or "
+                    "switch it on again with 'menuforge config enable'."
                 )
-            run_entry(config, entry, selection, ui)
+            run_entry(config, entry, selection or [], ui)
             return 0
         except MenuForgeError as exc:
             log.warning("%s: %s", args.entry, exc)

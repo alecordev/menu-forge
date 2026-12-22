@@ -3,7 +3,6 @@
 import copy
 import json
 import os
-import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -394,17 +393,15 @@ class TestSendTo:
 
     @pytest.fixture
     def folder(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-        self.exit_code = 0
-        self.runs = 0
+        self.fail = False
+        real = winapi.write_shortcut
 
-        def fake_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-            self.runs += 1
-            for spec in json.loads(kwargs["env"]["MENUFORGE_SENDTO"]):
-                data = f"{self.runs} {spec['description']}".encode("utf-16-le")
-                Path(spec["path"]).write_bytes(data)
-            return subprocess.CompletedProcess(argv, self.exit_code, "", "boom")
+        def write(path: str, shortcut: winapi.Shortcut) -> None:
+            real(path, shortcut)
+            if self.fail:
+                raise OSError(5, "boom")  # after the file is there: it has to go again
 
-        monkeypatch.setattr(sendto.subprocess, "run", fake_run)
+        monkeypatch.setattr(winapi, "write_shortcut", write)
         target = tmp_path / "SendTo"
         target.mkdir()
         return target
@@ -417,11 +414,11 @@ class TestSendTo:
     def test_failure_puts_the_folder_back(self, folder: Path, config: model.Config) -> None:
         sendto.sync(self.ONE, folder)
         before = self.content(folder)
-        self.exit_code = 1
+        self.fail = True
         with pytest.raises(CommandError, match=r"rolled back.*boom"):
             sendto.sync(config, folder)
         assert self.content(folder) == before
-        self.exit_code = 0
+        self.fail = False
         assert sendto.sync(self.TWO, folder) == (1, 1), "the manifest still knows the old one"
         assert set(self.content(folder)) == {"Two.lnk"}
 

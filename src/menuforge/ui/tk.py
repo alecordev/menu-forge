@@ -10,6 +10,7 @@ import threading
 import tkinter as tk
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
+from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 from typing import Any
 
@@ -116,6 +117,11 @@ class TkUI:
         self, title: str, specs: Sequence[OptionSpec], initial: Mapping[str, Any]
     ) -> dict[str, Any] | None:
         return self._call(lambda: self._form(title, specs, initial))
+
+    def open_settings(self, config: Path | None) -> None:
+        from menuforge.ui.settings import SettingsWindow
+
+        self._call(lambda: self._modal(SettingsWindow(self.root, config).window))
 
     # -- form ----------------------------------------------------------------
 

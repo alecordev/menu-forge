@@ -8,6 +8,7 @@ tests.
 import getpass
 import sys
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any, Protocol
 
 from menuforge.core.options import OptionSpec
@@ -32,6 +33,10 @@ class Prompter(Protocol):
         ...
 
     def message(self, title: str, text: str, *, error: bool = False) -> None: ...
+
+    def open_settings(self, config: Path | None) -> None:
+        """Show the settings window and return when it is closed."""
+        ...
 
 
 class NullPrompter:
@@ -63,6 +68,9 @@ class NullPrompter:
 
     def message(self, title: str, text: str, *, error: bool = False) -> None:
         print(f"{title}: {text}", file=sys.stderr if error else sys.stdout)
+
+    def open_settings(self, config: Path | None) -> None:
+        raise CommandError("settings opens a window, so start it from a terminal or the menu")
 
 
 class ConsolePrompter(NullPrompter):
@@ -102,6 +110,15 @@ class ConsolePrompter(NullPrompter):
             default = "" if current is None or spec.secret else str(current)
             values[spec.name] = self.input(label, default=default, secret=spec.secret)
         return values
+
+    def open_settings(self, config: Path | None) -> None:
+        from menuforge.ui.tk import TkUI
+
+        ui = TkUI()
+        try:
+            ui.open_settings(config)
+        finally:
+            ui.close()
 
 
 def default_prompter() -> Prompter:

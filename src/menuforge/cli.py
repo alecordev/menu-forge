@@ -144,6 +144,7 @@ def run_command(name: str, argv: list[str]) -> int:
         settings=config.settings,
         prompter=prompter,
         journal=make_journal(config.settings, cls.name, args.dry_run),
+        config_path=args.config,
         cancel=threading.Event(),
     )
     try:
@@ -282,6 +283,8 @@ def cmd_shell(argv: list[str]) -> int:
         _warn_stale(config)
         _print(f"Context menu installed ({count} registry keys).")
         _print("On Windows 11 it appears under 'Show more options' (Shift+F10).")
+        if config.hotkeys:
+            _print("Keyboard shortcuts are separate: 'menuforge hotkeys sync' sets them up.")
     elif args.action == "try":
         return _try_menu(backend, _load(args.config))
     elif args.action == "uninstall":
@@ -382,6 +385,34 @@ def cmd_sendto(argv: list[str]) -> int:
     return EXIT_OK
 
 
+def cmd_hotkeys(argv: list[str]) -> int:
+    from menuforge.shell import hotkeys
+
+    parser = argparse.ArgumentParser(
+        prog="menuforge hotkeys",
+        description="Keyboard shortcuts from the [hotkeys] part of the configuration. Windows "
+        "watches the keys, through shortcuts in the Start menu; nothing runs in the background.",
+    )
+    parser.add_argument("action", choices=("sync", "list", "remove"))
+    parser.add_argument("--config", type=Path, default=None)
+    args = parser.parse_args(argv)
+    if args.action == "remove":  # must work without a readable configuration
+        _print(f"Keyboard shortcuts: {hotkeys.remove()} removed.")
+        return EXIT_OK
+    config = _load(args.config)
+    specs = hotkeys.shortcut_specs(config, hotkeys.folder())
+    if args.action == "list":
+        for spec in specs:
+            _print(f"{spec['hotkey']:<18} {Path(spec['path']).stem}")
+        return EXIT_OK
+    notes = hotkeys.notes(specs)
+    written, removed = hotkeys.sync(config)
+    _print(f"Keyboard shortcuts: {written} set up, {removed} removed.")
+    for note in notes:
+        _print(f"note: {note}", err=True)
+    return EXIT_OK
+
+
 def cmd_apps(argv: list[str]) -> int:
     from menuforge.shell import apps, backup
     from menuforge.shell.registry import WinRegistry
@@ -434,7 +465,8 @@ def cmd_config(argv: list[str]) -> int:
     parser.add_argument(
         "action",
         choices=(
-            "path", "init", "validate", "show", "edit", "default", "list", "enable", "disable"
+            "path", "init", "validate", "show", "edit", "default", "list", "enable", "disable",
+            "restore",
         ),
     )  # fmt: skip
     parser.add_argument("refs", nargs="*", help="enable/disable: references from 'config list'")
@@ -457,13 +489,22 @@ def cmd_config(argv: list[str]) -> int:
             off = {ref for ref, _entry, on in model.refs(model.load(args.config)) if not on}
             if hidden := [ref for ref in changed if ref in off]:
                 _print(f"Still hidden, because a submenu around it is off: {', '.join(hidden)}")
-        _print("Run 'menuforge shell install' (and 'sendto sync') to update Explorer.")
+        _print(
+            "Run 'menuforge shell install' (and 'sendto sync', 'hotkeys sync') to update Explorer."
+        )
     elif args.action == "list":
         config = model.load(args.config)
         _warn_stale(config)
         for ref, entry, shown in model.refs(config):
             title = f"{entry.title} >" if entry.is_submenu else (entry.title or entry.command)
             _print(f"{'on ' if shown else 'OFF'}  {ref:<32} {title}")
+    elif args.action == "restore":
+        from menuforge.config import saved
+
+        used, made = saved.restore(path)
+        _print(f"Settings are back to {used.name}; what they replaced is in {made.name}.")
+        _print("'menuforge config restore' again undoes this.")
+        _print("Run 'menuforge shell install' (and 'hotkeys sync', 'sendto sync') to apply them.")
     elif args.action == "path":
         _print(str(path))
     elif args.action == "default":
@@ -519,6 +560,10 @@ def cmd_config(argv: list[str]) -> int:
             if config.quick:
                 _print(f"\n{config.settings.quick_title}:")
                 show(config.quick, 1)
+            if config.hotkeys:
+                _print("\nKeyboard shortcuts:")
+                for ref, keys in config.hotkeys.items():
+                    _print(f"  {keys}  [{ref}]")
             if config.sendto:
                 _print("\nSend To:")
                 show(config.sendto, 1)
@@ -554,15 +599,15 @@ def cmd_undo(argv: list[str]) -> int:
 
 def cmd_uninstall(argv: list[str]) -> int:
     from menuforge.core import lock, paths, winapi
-    from menuforge.shell import backup, removal, sendto
+    from menuforge.shell import backup, hotkeys, removal, sendto
     from menuforge.shell.registry import WinRegistry
     from menuforge.ui.prompt import default_prompter
 
     parser = argparse.ArgumentParser(
         prog="menuforge uninstall",
         description="Remove everything MenuForge added to Windows: the context menu, its Send To "
-        "shortcuts, and the off-switches it set on other programs' menu commands. Switches set "
-        "by anything else, your settings and the backups are kept.",
+        "and keyboard shortcuts, and the off-switches it set on other programs' menu commands. "
+        "Switches set by anything else, your settings and the backups are kept.",
     )
     parser.add_argument("-n", "--dry-run", action="store_true", help="Show what would be removed")
     parser.add_argument("-y", "--yes", action="store_true", help="Do not ask for confirmation")
@@ -571,7 +616,7 @@ def cmd_uninstall(argv: list[str]) -> int:
     backend = WinRegistry()
     plan = removal.build_plan(backend)
     if not plan:
-        _print("Nothing to remove: no menu, Send To shortcuts or off-switches of MenuForge's.")
+        _print("Nothing to remove: no menu, shortcuts or off-switches of MenuForge's.")
     else:
         _print("Would remove:" if args.dry_run else "To remove:")
         for line in plan.describe():
@@ -600,12 +645,15 @@ def cmd_uninstall(argv: list[str]) -> int:
                 except MenuForgeError as exc:
                     failed = True
                     _print(f"error: {exc}", err=True)
-            if plan.shortcuts:
+            for label, found, remove in (
+                ("Send To", plan.shortcuts, lambda: sendto.remove(plan.shortcuts)),
+                ("Keyboard shortcuts", plan.hotkeys, hotkeys.remove),
+            ):
+                if not found:
+                    continue
                 try:
-                    sendto.remove(plan.shortcuts)
-                    _print(
-                        f"Send To: {len(plan.shortcuts)} removed, copies in {backup.backups_dir()}"
-                    )
+                    remove()
+                    _print(f"{label}: {len(found)} removed, copies in {backup.backups_dir()}")
                 except MenuForgeError as exc:
                     failed = True
                     _print(f"error: {exc}", err=True)
@@ -628,7 +676,7 @@ def cmd_doctor(argv: list[str]) -> int:
 
     parser = argparse.ArgumentParser(
         prog="menuforge doctor",
-        description="Check the configuration, the menu, Send To, program paths, backups and "
+        description="Check the configuration, the menu, shortcuts, program paths, backups and "
         "leftovers of interrupted runs, and say how to fix what is wrong. Changes nothing. "
         "Exit code 1 if there is a problem.",
     )
@@ -664,6 +712,7 @@ MANAGEMENT: dict[str, Callable[[list[str]], int]] = {
     "help": cmd_help,
     "shell": cmd_shell,
     "sendto": cmd_sendto,
+    "hotkeys": cmd_hotkeys,
     "apps": cmd_apps,
     "config": cmd_config,
     "undo": cmd_undo,
@@ -682,9 +731,12 @@ Usage:
   menuforge shell backups | restore [name]    every menu change is backed up; undo it
   menuforge shell try                         show the menu until you press Enter, then undo
   menuforge sendto sync|list                  manage 'Send to' shortcuts
+  menuforge hotkeys sync|list|remove          manage keyboard shortcuts
+  menuforge settings                          change all of this in a window
   menuforge apps list|disable|enable [ref]    manage other programs' menu commands
   menuforge config path|init|edit|validate|show|default
   menuforge config list|enable|disable [ref...]   switch menu entries on and off
+  menuforge config restore                    undo the last change made in the window
   menuforge undo [--dry-run] [--list]         revert the last rename/move batch
   menuforge doctor [folders...]               find problems and how to fix them
   menuforge uninstall [--dry-run] [--yes]     take back every change made to Windows

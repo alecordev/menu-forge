@@ -13,6 +13,7 @@ from menuforge.core.context import Context, make_journal
 from menuforge.core.options import build
 from menuforge.core.registry import registry
 from menuforge.core.util import unique_path
+from menuforge.shell import forget
 from menuforge.shell.registry import MemoryRegistry
 from menuforge.ui.prompt import NullPrompter
 
@@ -23,6 +24,13 @@ def isolated_home(
 ) -> Path:
     home = tmp_path_factory.mktemp("menuforge-home")
     monkeypatch.setenv("MENUFORGE_HOME", str(home))
+    # Send To and the Start menu are looked for here.
+    monkeypatch.setenv("APPDATA", str(home / "appdata"))
+    # Nothing of the user's PC: no waiting process, no keys, no messages to Explorer.
+    monkeypatch.setattr(forget, "start", lambda token, seconds: None)
+    monkeypatch.setattr(winapi, "hotkey_is_free", lambda code: True)
+    monkeypatch.setattr(winapi, "typed_with", lambda code: "")
+    monkeypatch.setattr(winapi, "notify_shortcut", lambda path, created: None)
     # Never wait for, or hold up, a real MenuForge or a test run in parallel.
     monkeypatch.setattr(lock, "NAMESPACE", f"MenuForge-test-{os.getpid()}")
     return home

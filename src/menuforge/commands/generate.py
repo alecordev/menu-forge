@@ -17,11 +17,41 @@ from menuforge.errors import OptionError
 _SYMBOLS = "!#$%&*+-=?@_"
 
 
-class Generate(Command):
-    """Base: subclasses say what to make; this delivers it."""
+class Quick(Command):
+    """Base of the small actions that need no selection and leave text on the clipboard."""
 
     group = "Quick"
     accepts = Accepts(files=False, dirs=False, background=True, min=0)
+
+    def check_selection(self, ctx: Context) -> None:
+        """What was clicked does not matter, so an entry may be shown anywhere."""
+
+    def deliver(self, ctx: Context, value: str, shown: str, *, private: bool) -> bool:
+        """Put ``value`` on the clipboard; ``shown`` is what the report may say about it."""
+        token = ""
+
+        def put() -> None:
+            nonlocal token
+            if private:
+                token = ctx.clipboard.set_secret(value)
+            else:
+                ctx.clipboard.set_text(value)
+
+        if not ctx.fs.apply("copy", shown, put, "to clipboard"):
+            return False
+        if private and (seconds := ctx.settings.clear_secrets_after):
+            ctx.fs.apply(
+                "clear",
+                self.title,
+                lambda: ctx.clipboard.forget(token, seconds),
+                f"from the clipboard in {seconds} s",
+            )
+        return True
+
+
+class Generate(Quick):
+    """Base: subclasses say what to make; this delivers it."""
+
     #: Never shown, reported or logged, and kept out of the clipboard history.
     private: ClassVar[bool] = False
 
@@ -31,18 +61,12 @@ class Generate(Command):
     def validate(self, opts: Any) -> None:
         """Raise OptionError for values that make no sense."""
 
-    def check_selection(self, ctx: Context) -> None:
-        """What was clicked does not matter, so an entry may be shown anywhere."""
-
     def run(self, ctx: Context, opts: Any) -> None:
         self.validate(opts)
-        if ctx.dry_run:
-            ctx.report.add("copy", self.title, "to clipboard", "planned")
-            return
         value = self.make(opts)
-        put = ctx.clipboard.set_secret if self.private else ctx.clipboard.set_text
-        shown = self.title if self.private else value
-        if ctx.fs.apply("copy", shown, lambda: put(value), "to clipboard") and not self.private:
+        hide = self.private or ctx.dry_run  # a dry run's value is not the one a real run makes
+        done = self.deliver(ctx, value, self.title if hide else value, private=self.private)
+        if done and not hide:
             ctx.report.data["text"] = value
 
 

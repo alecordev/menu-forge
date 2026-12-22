@@ -16,7 +16,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from menuforge.core import lock, paths
+from menuforge.core import hotkey, lock, paths
 from menuforge.core.options import build, opt
 from menuforge.errors import ConfigError, OptionError
 
@@ -34,7 +34,14 @@ class Settings:
     journal: bool = opt(True, help="Record moves and renames so they can be undone")
     journal_keep: int = opt(50, help="Number of undo batches to keep")
     plugin_paths: list[str] = opt(factory=list, help="Folders or .py files to load plugins from")
-    terminal: str = opt("auto", choices=("auto", "wt", "pwsh", "powershell", "cmd"))
+    terminal: str = opt(
+        "auto",
+        choices=("auto", "wt", "pwsh", "powershell", "cmd"),
+        help="Terminal that 'Terminal here' opens",
+    )
+    clear_secrets_after: int = opt(
+        60, help="Seconds until a copied secret or password is cleared (0 = never)"
+    )
 
 
 @dataclasses.dataclass(slots=True)
@@ -81,6 +88,7 @@ class Config:
     menu: list[MenuEntry] = dataclasses.field(default_factory=list)
     quick: list[MenuEntry] = dataclasses.field(default_factory=list)
     sendto: list[MenuEntry] = dataclasses.field(default_factory=list)
+    hotkeys: dict[str, str] = dataclasses.field(default_factory=dict)  # entry id -> "Ctrl+Alt+U"
     source: Path | None = None
 
     def entries(self) -> Iterator[MenuEntry]:
@@ -211,7 +219,7 @@ def _strict(options_cls: type, table: Mapping[str, Any], where: str) -> None:
 
 def parse(data: Mapping[str, Any], source: Path | None = None) -> Config:
     """Build a validated Config from parsed TOML."""
-    if unknown := set(data) - {"settings", "menu", "quick", "sendto"}:
+    if unknown := set(data) - {"settings", "hotkeys", "menu", "quick", "sendto"}:
         raise ConfigError(f"unknown top-level key(s): {sorted(unknown)}")
     table = _table(data.get("settings", {}), "settings")
     _strict(Settings, table, "settings")
@@ -226,6 +234,7 @@ def parse(data: Mapping[str, Any], source: Path | None = None) -> Config:
         ("workers", 0, 256),
         ("debounce_ms", 0, 10_000),
         ("journal_keep", 1, 100_000),
+        ("clear_secrets_after", 0, 3600),
     ):
         if not low <= getattr(settings, name) <= high:
             raise ConfigError(f"settings.{name}: must be between {low} and {high}")
@@ -280,7 +289,28 @@ def parse(data: Mapping[str, Any], source: Path | None = None) -> Config:
         if entry.id.lower() in submenus:
             raise ConfigError(f"duplicate submenu id '{entry.id}'; each submenu needs its own")
         submenus.add(entry.id.lower())
+    config.hotkeys = _hotkeys(_table(data.get("hotkeys", {}), "hotkeys"), config)
     return config
+
+
+def _hotkeys(table: Mapping[str, Any], config: Config) -> dict[str, str]:
+    entries = {entry.id.lower(): entry.id for entry in config.entries()}
+    found: dict[str, str] = {}
+    for raw, keys in table.items():
+        where = f"hotkeys.{raw}"
+        if raw.lower() not in entries:
+            raise ConfigError(f"{where}: there is no menu entry with this id")
+        try:
+            text = hotkey.name(hotkey.code(_typed(keys, str, where)))
+        except ValueError as exc:
+            raise ConfigError(f"{where}: {exc}") from None
+        entry_id = entries[raw.lower()]
+        if entry_id in found:
+            raise ConfigError(f"{where}: this entry is listed twice")
+        if other := next((e for e, used in found.items() if used == text), None):
+            raise ConfigError(f"{where}: {text} is already used for '{other}'")
+        found[entry_id] = text
+    return found
 
 
 def default_text() -> str:
@@ -310,11 +340,16 @@ def load(path: Path | None = None, *, state: bool = True) -> Config:
         raise ConfigError(f"config file not found: {path}")
     else:
         config = parse(tomllib.loads(default_text()))
-    if state and (disabled := _disabled(config)):
-        for ref, entry, _visible in refs(config):
+    if state:
+        switch_off(config, _disabled(config))
+    return config
+
+
+def switch_off(config: Config, disabled: set[str]) -> None:
+    if disabled:
+        for ref, entry, _shown in refs(config):
             if ref.lower() in disabled:
                 entry.enabled = False
-    return config
 
 
 # ------------------------------------------------------- switching entries off
@@ -395,6 +430,10 @@ def read_disabled(source: Path | None) -> set[str]:
     return {ref.lower() for ref in listed}
 
 
+def state_bytes(disabled: set[str]) -> bytes:
+    return json.dumps({"disabled": sorted(disabled)}, indent=2).encode("utf-8")
+
+
 @lock.settings()
 def set_enabled(path: Path | None, wanted: list[str], enabled: bool) -> list[str]:
     """Switch entries on or off by ref. Returns the refs as the config spells them."""
@@ -427,7 +466,7 @@ def set_enabled(path: Path | None, wanted: list[str], enabled: bool) -> list[str
     temp = target.with_name(target.name + ".partial")
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        temp.write_text(json.dumps({"disabled": sorted(disabled)}, indent=2), "utf-8")
+        temp.write_bytes(state_bytes(disabled))
         os.replace(temp, target)
     except OSError as exc:
         raise ConfigError(f"{target}: cannot write ({exc}); nothing was changed") from None
@@ -448,6 +487,11 @@ def validate_commands(config: Config) -> list[str]:
         except CommandError as exc:
             problems.append(f"entry '{entry.id}': {exc}")
             continue
+        if entry.id in config.hotkeys and cls.accepts.min > 0:
+            problems.append(
+                f"hotkeys.{entry.id}: '{entry.command}' works on selected files, and a keyboard "
+                "shortcut has none"
+            )
         specs = {s.name: s for s in schema(cls.Options)}
         asked = {a.replace("-", "_") for a in entry.ask}
         problems.extend(

@@ -46,6 +46,9 @@ On Windows 11 every step below starts with *Show more options* (or Shift+F10).
 - [ ] **5b.** **Secret (hex)**, then paste: 64 characters. Press Win+V: the UUID is in the history
       (if you have it on), the secret is not.
 
+- [ ] **5c.** Wait a minute after 5b without copying anything, then paste: nothing.
+- [ ] **5d.** Copy `{"a":1}`, then **Convert copied text** > **Format JSON**, and paste: three lines.
+
 ## Many files at once
 
 - [ ] **6.** Select all 20 notes and choose **Advanced rename...**. **One** dialog opens, not 20.
@@ -76,6 +79,19 @@ On Windows 11 every step below starts with *Show more options* (or Shift+F10).
 - [ ] **14.** Press Enter in the first window: "Trial over". Right-click a file: MenuForge is gone
       (or your previous menu is back).
 - [ ] **15.** `& $mf doctor "$t"` reports no leftovers.
+
+## Settings window and keyboard shortcuts
+
+After the trial, because saving in this window changes the menu for real (and here takes it back).
+
+- [ ] **16.** `& $mf settings` opens the window. On *Menu entries* untick **Timestamp**; on *Windows*
+      tick the **Menus** and **Keyboard shortcuts**; *Save*. Right-click empty space in a folder:
+      **MenuForge Quick** has no Timestamp.
+- [ ] **17.** Press Ctrl+Alt+U in any program and paste: a UUID (the first time can take a second).
+- [ ] **18.** Untick both again and *Save*. The menus are gone, Ctrl+Alt+U does nothing, and
+      *MenuForge Quick* is gone from the Start menu.
+- [ ] **19.** `& $mf config restore` twice: the first time brings the settings of step 16 back, the
+      second time those of step 18. `& $mf uninstall --dry-run` says there is nothing to remove.
 
 Then delete the `menuforge-check-...` folder and empty those two files from the Recycle Bin.
 

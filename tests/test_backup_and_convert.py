@@ -2,7 +2,6 @@
 
 import copy
 import json
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -275,12 +274,6 @@ class TestSendToSafety:
 
     @pytest.fixture
     def folder(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-        def fake_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-            for spec in json.loads(kwargs["env"]["MENUFORGE_SENDTO"]):
-                Path(spec["path"]).write_bytes(b"new " + self.OURS)
-            return subprocess.CompletedProcess(argv, 0, "", "")
-
-        monkeypatch.setattr(sendto.subprocess, "run", fake_run)
         target = tmp_path / "SendTo"
         target.mkdir()
         return target

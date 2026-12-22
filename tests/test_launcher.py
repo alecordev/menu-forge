@@ -221,7 +221,7 @@ class TestMain:
             ["--config", str(config_file), "--entry", "mk", "--target", "background", str(tree)]
         )
         assert code == 0 and (tree / "made").is_dir() and ui.closed
-        assert list((paths.state_dir() / "spool").iterdir()) == []
+        assert not (paths.state_dir() / "spool").exists(), "nothing to merge for one folder"
 
     def test_sendto_target_skips_aggregation(
         self, ui: FakeUI, config_file: Path, tree: Path, monkeypatch: pytest.MonkeyPatch

@@ -14,7 +14,7 @@ from menuforge import cli
 from menuforge.config import model
 from menuforge.core import journal, paths, winapi
 from menuforge.errors import CommandError, ConfigError, OptionError
-from menuforge.shell import apps, backup, doctor, launcher, menu, sendto
+from menuforge.shell import apps, backup, doctor, launcher, menu, sendto, shortcuts
 from menuforge.shell import registry as shell_registry
 from menuforge.shell.registry import MemoryRegistry
 from menuforge.ui import prompt
@@ -337,8 +337,7 @@ class TestDoctor:
         return [f for f in found if f.status == "problem"]
 
     def shortcut(self, spec: dict[str, str]) -> None:
-        text = f"{spec['target']} {spec['arguments']} MenuForge: x"
-        Path(spec["path"]).write_bytes(text.encode("utf-16-le"))
+        winapi.write_shortcut(spec["path"], shortcuts._wanted(spec))
 
     def test_healthy_setup_and_nothing_is_changed(
         self, reg: MemoryRegistry, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -354,7 +353,11 @@ class TestDoctor:
         assert cli.main(["doctor", str(tmp_path)]) == 0
         out = capsys.readouterr().out
         assert "No problems found." in out and "PROBLEM" not in out
-        assert "matches the configuration" in out and "1 shortcut(s) match" in out
+        assert (
+            "matches the configuration" in out
+            and "1 shortcut(s) match" in out
+            and "none created" not in out
+        )
         assert (snapshot(tmp_path, paths.config_dir()), repr(reg._keys)) == before
 
     def test_nothing_set_up_is_fine_and_creates_no_folders(self, reg: MemoryRegistry) -> None:

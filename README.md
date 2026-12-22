@@ -31,7 +31,7 @@ Then, optionally, put it in Explorer:
 menuforge config init                # writes %APPDATA%\menuforge\menuforge.toml
 menuforge shell install              # registers the context menu for the current user
 menuforge shell uninstall            # removes it again
-menuforge uninstall                  # removes the menu, Send To shortcuts and off-switches
+menuforge uninstall                  # removes the menu, shortcuts and off-switches
 menuforge shell status               # what is installed, and whether it matches the config
 menuforge shell restore              # undo the last change to the menu
 menuforge doctor                     # check everything and say how to fix what is wrong
@@ -97,6 +97,8 @@ that needed `--yes` in a script, `130` cancelled (also when you answer a questio
 | | `secret` | Copy a random secret: 32 bytes as hex, or `--format url`; `--bytes` 16 to 1024 |
 | | `password` | Copy a random password: 20 characters; `--length` 12 to 256, `--no-symbols` |
 | | `timestamp` | Copy the current UTC time, e.g. `2026-12-22T11:22:35Z` |
+| | `clip-convert` | Replace the copied text: `--to json-format`, `json-minify`, `base64-encode`, `base64-decode`, `url-encode`, `url-decode`, `plain` (no formatting) or `sha256` |
+| | `settings` | Open the settings window |
 | Metadata | `touch` | Set or shift modified, accessed and creation times |
 | | `attrib` | Set or clear read-only, hidden, system, archive |
 | Folders | `new-folder` | Create one or more (nested) folders |
@@ -162,6 +164,23 @@ separator is whatever character follows the name, so pick one that does not occu
 
 `--scope stem|name|ext` chooses what text rules act on (default: the name without extension).
 Swaps and chains (`a→b`, `b→a`) are handled; an existing file is never overwritten.
+
+## The settings window
+
+**MenuForge Quick > Settings...** (or `menuforge settings`) opens a window with:
+
+- **Menu entries**: tick what the menus show, and give entries a keyboard shortcut;
+- **General**: every option of `[settings]`;
+- **Windows**: whether the menus, keyboard shortcuts and "Send to" entries are installed, and a
+  button that checks for problems.
+
+During `menuforge shell try`, saving here makes the menu permanent, and the trial says so when it
+ends. *Save* does everything at once or, if any part fails, nothing. It edits only the lines of your
+file that change, so your comments and layout stay; a file it cannot edit safely is refused. If
+there is no file yet, it writes the commented default one first. The files are copied before each
+save, and `menuforge config restore` goes back (run it again to undo that).
+
+New entries, icons and Send To entries are still added in the file.
 
 ## Configuration
 
@@ -236,8 +255,29 @@ to copy.
 
 Secrets and passwords are never shown, reported or logged, and are marked so that Windows keeps
 them out of the clipboard history (Win+V) and does not sync them to other devices. Other clipboard
-programs are asked to ignore them too, but may not. They stay on the clipboard until you copy
-something else.
+programs are asked to ignore them too, but may not. After 60 seconds they are cleared from the
+clipboard, unless you copied something else in the meantime (`clear_secrets_after`, 0 = never).
+A small MenuForge process waits for that and then ends; if you sign out or end it first, the
+secret is not cleared.
+
+**Convert copied text** replaces the text on the clipboard with the result. JSON keeps its numbers
+and repeated keys exactly as written; only the spacing changes. If the text is not what the action
+needs, the clipboard stays as it is. What is made from a copied secret is treated as a secret too.
+
+### Keyboard shortcuts
+
+```toml
+[hotkeys]
+uuid = "Ctrl+Alt+U"        # entry id = keys
+```
+
+Works for any entry that needs no selected file. Use at least two of Ctrl, Alt and Shift with a
+letter, a digit or F1 to F12, then run `menuforge hotkeys sync` (or tick it in the settings
+window). `hotkeys list` shows them and `hotkeys remove` takes them all away.
+
+Windows itself watches the keys, through shortcuts in a *MenuForge Quick* folder in the Start menu;
+nothing of MenuForge runs in the background. On keyboards with AltGr, Ctrl+Alt is the same as AltGr:
+`sync` tells you when a combination already types a character or is used by another program.
 
 ### Switching entries on and off
 
@@ -294,6 +334,7 @@ MenuForge writes to exactly these places, all per-user, none needing administrat
 | Off-switch of another program's menu verb | `LegacyDisable`, and the marker `DisabledByMenuForge`, in `HKCU\Software\Classes\<class>\shell\<verb>` | `apps disable` / `enable` |
 | Off-switch of another program's shell extension | one value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked` | `apps disable` / `enable` |
 | Send To shortcuts | `%APPDATA%\Microsoft\Windows\SendTo\<name>.lnk` | `sendto sync` |
+| Keyboard shortcuts | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\MenuForge Quick\<name>.lnk` | `hotkeys sync` / `remove` |
 | Its own files | config and state folders (see *Where things live*) | |
 
 It never writes outside `HKCU`, never deletes or edits a key that belongs to another
@@ -308,7 +349,7 @@ Every one of those changes is backed up first, and can be rolled back:
   touching the registry, reads it back afterwards, and puts the previous menu back if
   anything fails half-way. Installing a menu that is already in place changes nothing.
 - **`menuforge uninstall`** takes back everything in this table except its own files: the
-  menu, its Send To shortcuts and the off-switches it set. Switches set by you or another
+  menu, its Send To and keyboard shortcuts, and the off-switches it set. Switches set by you or another
   tool stay. `--dry-run` lists what it would remove, and it works even if the config is broken.
 - **`menuforge shell restore`** puts back the state before the most recent change
   (`shell restore <name>` for an older one; `shell backups` lists them). A restore is
@@ -442,8 +483,6 @@ Plugins are ordinary Python code running with your privileges: only load ones yo
   and reports an item that is too large for it; otherwise Windows would open a window and ask.
   If the size of the bin was never set, 5% of the drive is assumed. `--no-recycle` deletes
   permanently instead.
-- "Send to" shortcuts cannot be created if the program is in a folder whose name has characters
-  outside the PC's own code page (for example Chinese on a Western PC).
 - Windows 11: classic context menu only (see above).
 - Explorer starts one process per selected item for registry-based entries; MenuForge merges
   them into one run after a short settle time (`debounce_ms`).

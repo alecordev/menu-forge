@@ -88,7 +88,8 @@ def main() -> int:
         assert (work / "copy" / "b.txt").read_bytes() == b"beta\n"
         run("config", "disable", "shred")  # takes the settings lock
         assert "OFF  shred" in run("config", "list")
-        for name in ("uuid", "secret", "password", "timestamp"):
+        assert "UUID" in run("hotkeys", "list")  # only lists; the keys are not set up
+        for name in ("uuid", "secret", "password", "timestamp", "settings"):
             run(name, "--dry-run")  # without it, the real clipboard would be replaced
         assert "MenuForge.Quick" in plan, "the second menu"
         run("undo", "--list")
@@ -100,7 +101,9 @@ def main() -> int:
         )  # fmt: skip
         assert doctor.returncode in (0, 1), doctor.stderr
         found = json.loads(doctor.stdout)
-        assert {"config", "menu", "backups", "leftovers"} <= {f["area"] for f in found}, found
+        assert {"config", "menu", "hotkeys", "backups", "leftovers"} <= {
+            f["area"] for f in found
+        }, found
         assert not any("could not be checked" in f["text"] for f in found), found
         (work / "folder" / "junk.tmp").write_bytes(b"x")
         refused = subprocess.run(

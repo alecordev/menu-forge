@@ -48,6 +48,8 @@ BUILTINS: dict[str, str] = {
     "secret": "menuforge.commands.generate:Secret",
     "password": "menuforge.commands.generate:Password",
     "timestamp": "menuforge.commands.generate:Timestamp",
+    "clip-convert": "menuforge.commands.convert_text:ConvertText",
+    "settings": "menuforge.commands.settings:OpenSettings",
     # metadata
     "touch": "menuforge.commands.times:Touch",
     "attrib": "menuforge.commands.times:Attrib",
