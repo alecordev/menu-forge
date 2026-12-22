@@ -7,6 +7,7 @@
 #   MENUFORGE_SMALL=1     lean, and also without OpenSSL (checksums noticeably slower)
 
 import os
+from importlib.metadata import files
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
@@ -32,6 +33,17 @@ LEAN = SMALL or os.environ.get("MENUFORGE_LEAN") == "1"
 hidden = collect_submodules("menuforge")
 # default.toml is read through importlib.resources; it must travel as data.
 datas = collect_data_files("menuforge")
+# Whoever gets the program must also get the licences of what is in it. build.ps1 put
+# Python's own next to the intermediate files.
+ROOT = HERE.parents[1]
+datas += [(str(ROOT / "LICENSE"), "licenses/MenuForge")]
+datas += [(str(path), "licenses/Python") for path in (HERE / "build" / "licenses").iterdir()]
+if not LEAN:
+    for package in ("pillow", "cryptography", "cffi"):
+        texts = [f for f in files(package) or [] if "licens" in str(f).lower()]
+        if not texts:
+            raise SystemExit(f"no licence found for {package}")
+        datas += [(str(f.locate()), f"licenses/{package}") for f in texts]
 
 # Standard-library parts MenuForge never reaches. Leaving them out is most of the
 # size saving that is safe: nothing here is imported by any command.

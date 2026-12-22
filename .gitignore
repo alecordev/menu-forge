@@ -2,10 +2,9 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
-*.egg
 
-# Virtual environments (uv.lock IS committed: it pins the dev environment)
-.venv/
+# Virtual environments (uv.lock IS committed: it pins the development environment)
+.venv*/
 venv/
 
 # Builds: wheels, and the stand-alone programs under packaging/windows
@@ -18,6 +17,7 @@ dist/
 .ruff_cache/
 .coverage
 .coverage.*
+coverage.json
 coverage.xml
 htmlcov/
 
@@ -28,16 +28,19 @@ htmlcov/
 *.pem
 *.key
 *.pfx
+*.p12
 
 # MenuForge's own files, if MENUFORGE_HOME or --config points in here
 /menuforge.toml
 /menuforge.toml.*.bak
-*.state.json
+/menuforge-entries.toml
 /state/
-launcher.log
+*.state.json
+launcher.log*
 
-# Temporary files a killed run can leave behind
+# Temporary files an interrupted run can leave behind
 *.mftmp
+.mf-*.tmp
 *.partial
 
 # Editors, tools and the operating system
@@ -45,9 +48,8 @@ launcher.log
 .idea/
 *.swp
 *~
-.claude/settings.local.json
-.claude/worktrees/
+.claude/
 CLAUDE.local.md
 Thumbs.db
-desktop.ini
+[Dd]esktop.ini
 .DS_Store

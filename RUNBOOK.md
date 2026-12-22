@@ -31,7 +31,7 @@ fetches a suitable Python (3.12 or later) by itself.
 **Run from the source folder (nothing installed):**
 
 ```powershell
-cd path\to\file-menu-tools
+cd path\to\menuforge            # the folder with pyproject.toml
 uv sync                       # once: creates .venv
 uv run menuforge --version
 ```
@@ -47,8 +47,9 @@ menuforge --version
 `uv tool uninstall menuforge` removes it again.
 
 **Stand-alone programs (no Python on the target PC):** build once with
-`packaging\windows\build.ps1`, copy `packaging\windows\dist\menuforge\` to where it should
-live, and run `menuforge.exe` from there. Details: [packaging/windows/README.md](packaging/windows/README.md).
+`packaging\windows\build.ps1`, copy `packaging\windows\dist\menuforge\` to where it should live,
+and run `menuforge.exe` from there. Details:
+[packaging/windows/README.md](packaging/windows/README.md).
 
 Setting up changes nothing in Explorer. The context menu appears only after section 4b or 5.
 
@@ -125,12 +126,12 @@ order, which entries exist) only after `menuforge shell install`; option presets
 existing entry apply on the next click without reinstalling.
 
 The second menu, **MenuForge Quick** (UUID, secrets, password, timestamp), comes from the
-`[[quick]]` blocks. If you made your config file before that menu existed, add them yourself.
+`[[quick]]` blocks. Keyboard shortcuts are the `[hotkeys]` lines: `menuforge hotkeys sync` sets them
+up and `menuforge hotkeys remove` removes them.
 
-All of this, and adding entries of your own, can also be done in a window: `menuforge settings`, or **MenuForge Quick >
-Settings...**. *Undo last save...* in it goes back completely; `menuforge config restore`
-restores only the files. Keyboard shortcuts are the
-`[hotkeys]` lines; `menuforge hotkeys sync` sets them up and `menuforge hotkeys remove` removes them.
+All of this, and adding entries of your own, can also be done in a window: `menuforge settings`, or
+**MenuForge Quick > Settings...**. *Undo last save...* in it goes back completely;
+`menuforge config restore` restores only the files.
 
 ## 4. Temporary use: nothing permanent
 
@@ -149,7 +150,8 @@ menuforge zip C:\some\test\folder --dry-run
 Close the terminal (or `Remove-Item Env:MENUFORGE_HOME`) and MenuForge is back on your real
 settings. Delete the scratch folder whenever you like.
 
-For a single run with a different config, without the variable: `menuforge <command> --config trial.toml ...`.
+For a single run with a different config, without the variable: `menuforge <command> --config
+trial.toml ...`.
 
 This sandbox covers MenuForge's own files. Commands still act on the files you name, so
 use `--dry-run` or test copies. It does not sandbox the registry: for that, see 4b.
@@ -193,12 +195,8 @@ updating the program (the menu stores the program's full path).
 Before relying on a new build, spend ten minutes on the
 [manual check](packaging/windows/CHECKLIST.md): it covers what the tests cannot.
 
-**Run it once after this update** if you run MenuForge from source or installed it with uv:
-older menu entries could run Python code from a `menuforge` folder planted in the folder you
-click in. Run `menuforge sendto sync` again too if you use "Send to" entries.
-
-To use a config file kept somewhere else permanently: `menuforge shell install --config D:\my\menu.toml`.
-That path is stored in the menu, so clicks use that file.
+To use a config file kept somewhere else permanently: `menuforge shell install --config
+D:\my\menu.toml`. That path is stored in the menu, so clicks use that file.
 
 "Send to" entries (`[[sendto]]` blocks in the config) are separate: `menuforge sendto sync`.
 
@@ -223,13 +221,12 @@ menuforge uninstall --dry-run           # list what would be removed
 menuforge uninstall                     # asks first; --yes skips the question
 ```
 
-This removes the context menu, the "Send to" shortcuts MenuForge created, and the off-switches
-it set on other programs' commands. It works even if the config file is broken. Off-switches
-set by you or another tool stay; so do any from a MenuForge version before this command
-existed: check `menuforge apps list` for `OFF` and use `apps enable <ref>`.
+This removes the context menus, the "Send to" entries and keyboard shortcuts MenuForge created, and
+the off-switches it set on other programs' commands. It works even if the config file is broken.
+Off-switches set by you or another tool stay.
 
-`menuforge shell restore` brings the menu and off-switches back. Removed shortcuts are copied
-to `backups\<time>-sendto\`; `menuforge sendto sync` creates them again.
+`menuforge shell restore` brings the menu and off-switches back; `menuforge sendto sync` and
+`menuforge hotkeys sync` create the shortcuts again.
 
 Then delete, if you want no trace:
 
@@ -240,9 +237,10 @@ Then delete, if you want no trace:
 | The program | `uv tool uninstall menuforge`, or delete the stand-alone folder |
 
 Run `menuforge uninstall` before deleting the program. If the program is already gone, import
-the newest `.reg` backup from before the install, or delete the `MenuForge` keys under
-`HKCU\Software\Classes\*\shell`, `...\Directory\shell`, `...\Directory\Background\shell`
-and `...\Drive\shell`.
+the newest `.reg` backup from before the install, or delete the `MenuForge` and `MenuForge.*`
+keys under `HKCU\Software\Classes\*\shell`, `...\Directory\shell`,
+`...\Directory\Background\shell` and `...\Drive\shell`, and the folder *MenuForge Quick* in the
+Start menu.
 
 ## 8. When something looks wrong
 
@@ -266,5 +264,6 @@ look there for files left by an interrupted run.
 | A click does nothing or shows an error | `%LOCALAPPDATA%\menuforge\launcher.log` |
 | "configuration has problems" | `menuforge config validate` names the entry and the key |
 | Menu broke after moving the program | `menuforge shell install` from the new location |
-| `uninstall` or another command is unknown in the stand-alone build | It is an older build: rebuild with `packaging\windows\build.ps1` |
 | Want the previous menu back | `menuforge shell restore` |
+| A keyboard shortcut does nothing | `menuforge doctor`, then `menuforge hotkeys sync`. Another program may use the same keys |
+| Want the settings from before the last save | *Undo last save...* in the settings window |

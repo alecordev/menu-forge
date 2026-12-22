@@ -4,7 +4,8 @@
 
 .DESCRIPTION
   Nothing here is needed to run MenuForge from source. PyInstaller is fetched by uv
-  for this one command and is not added to the project's dependencies.
+  for this one command and is not added to the project's dependencies. The licence of
+  Python itself is downloaded once per Python version.
 
   Output goes to packaging\windows\dist:
     default      dist\menuforge\            a folder: menuforge.exe, menuforgew.exe, _internal\
@@ -48,6 +49,22 @@ $ErrorActionPreference = 'Continue'
 # is what actually guarantees they are not bundled.
 $uv = @('run', '--project', $root, '--no-dev', '--with', 'pyinstaller>=6.10')
 if (-not $Lean) { $uv += @('--extra', 'all') }
+
+# Python's licence has to travel with the programs, and uv's Python comes without the text.
+$python = (& uv @uv python -c 'import platform; print(platform.python_version())') | Select-Object -Last 1
+if ($LASTEXITCODE -ne 0) { throw 'uv could not start Python.' }
+$licenses = Join-Path $here 'build\licenses'
+New-Item -ItemType Directory -Force $licenses | Out-Null
+foreach ($item in @(@('LICENSE', 'LICENSE.txt'), @('Doc/license.rst', 'INCORPORATED-SOFTWARE.rst'))) {
+    $target = Join-Path $licenses "Python-$python-$($item[1])"
+    if (-not (Test-Path $target)) {
+        $source = "https://raw.githubusercontent.com/python/cpython/v$python/$($item[0])"
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        try { Invoke-WebRequest -UseBasicParsing $source -OutFile "$target.partial" -ErrorAction Stop }
+        catch { throw "Could not fetch Python's licence from ${source}: $_" }
+        Move-Item "$target.partial" $target
+    }
+}
 
 & uv @uv pyinstaller (Join-Path $here 'menuforge.spec') `
     --noconfirm --clean `

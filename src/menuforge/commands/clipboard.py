@@ -9,7 +9,7 @@ from menuforge.core import winapi
 from menuforge.core.command import Accepts, Command
 from menuforge.core.context import Context
 from menuforge.core.options import opt
-from menuforge.core.util import check_name, read_text
+from menuforge.core.util import check_name, discard, read_text, temp_sibling
 from menuforge.errors import CommandError, OptionError
 
 FORMATS = ("path", "name", "stem", "parent", "unc", "url", "posix", "relative")
@@ -210,11 +210,18 @@ class ClipSave(Command):
         if text:
             ctx.fs.write_bytes(target, data, action="save")
         else:
+            from PIL import Image
 
             def save_image() -> None:
+                temp = temp_sibling(target)
                 try:
-                    image.save(target)  # type: ignore[attr-defined]
-                except ValueError as exc:
-                    raise OSError(str(exc)) from None
+                    # The temporary name does not say which kind of image to write.
+                    kind = Image.registered_extensions()[target.suffix.lower()]
+                    image.save(temp, format=kind)  # type: ignore[attr-defined]
+                    ctx.fs.place(temp, target)
+                except (ValueError, KeyError) as exc:
+                    raise OSError(f"cannot write this image: {exc}") from None
+                finally:
+                    discard(temp)
 
             ctx.fs.apply("save", target, save_image)

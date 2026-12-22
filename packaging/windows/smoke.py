@@ -59,6 +59,13 @@ def main() -> int:
             return done.stdout
 
         assert "MenuForge" in run("--version")
+        if (exe.parent / "_internal").is_dir():  # a folder build: the licences must be with it
+            texts = exe.parent / "_internal" / "licenses"
+            wanted = {"MenuForge", "Python"} | (
+                {"pillow", "cryptography", "cffi"} if extras else set()
+            )
+            held = {p.parent.name for p in texts.rglob("*") if p.is_file() and p.stat().st_size}
+            assert wanted <= held, f"licences missing: {wanted - held}"
         listed = {c["name"] for c in json.loads(run("commands", "--json"))}
         assert {"rename", "zip", "extract", "json-to-csv", "checksum", "sync"} <= listed, listed
         for name in sorted(listed):  # every command module imports and builds its options

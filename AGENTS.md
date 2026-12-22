@@ -36,7 +36,7 @@ Use `uv` for everything. Never call `pip` or a bare `python` to manage the envir
 ```
 uv sync                                   # create/update .venv with dev tools
 uv run pytest                             # unit tests (hermetic, a few seconds)
-uv run pytest --cov=menuforge --cov-branch --cov-report=term-missing
+uv run pytest --cov                       # with coverage, including the windows; keep it above 95%
 uv run pytest -m system                   # opt-in: real desktop session, see "Guardrails"
 uv run ruff format .                      # format
 uv run ruff check . --fix                 # lint
@@ -45,9 +45,9 @@ uv run menuforge commands                 # run the CLI from the working tree
 uv add <pkg> / uv add --dev <pkg>         # dependencies (ask before adding a runtime one)
 ```
 
-Definition of done for any change: `ruff format`, `ruff check`, `mypy` and `pytest` all
-clean, new behaviour covered by tests, and docs (`README.md`, `RUNBOOK.md`, `default.toml` comments,
-this file) updated when behaviour or contracts changed.
+Definition of done for any change: `ruff format`, `ruff check`, `mypy` and `pytest` all clean,
+new behaviour covered by tests, and docs (`README.md`, `RUNBOOK.md`, `CHANGELOG.md`,
+`default.toml` comments, this file) updated when behaviour or contracts changed.
 
 ## Layout
 
@@ -101,6 +101,7 @@ src/menuforge/
 packaging/windows/       PyInstaller spec, build script and smoke test for the stand-alone
                          build. Self-contained: src/ must never import from or depend on it
 tests/                   pytest; conftest.py has the Runner and tree fixtures, fakes.py the FakeUI;
+                         test_docs.py checks the documentation against the program;
                          test_regressions.py / test_review_findings.py / test_review_core.py hold
                          one test per fixed defect
 ```
@@ -227,13 +228,14 @@ moving and overwriting files; treat that accordingly.
   `tmp_path` / `tempfile` fixtures only. Never point a command at the repository, the
   home directory or a drive root "to try it".
 - **Never change the developer's desktop state unless explicitly asked in the current
-  conversation:** do not run `menuforge uninstall`, `menuforge shell install|uninstall`, `sendto sync`,
-  `hotkeys sync|remove`, saving in the settings window,
-  `apps disable|enable`, do not write the registry, the real clipboard, the Recycle
-  Bin or the Send To folder. Use `MemoryRegistry`, `MemoryClipboard`, `NullPrompter` and
-  monkeypatching instead. `menuforge shell plan` is safe: it only prints.
-- **Tests that need a window or the clipboard** run in a subprocess on a desktop or window station of
-  their own (`test_settings_window.py`, `test_quick.py`), so the developer never sees or loses anything.
+  conversation:** do not run `menuforge uninstall`, `menuforge shell install|uninstall`, `sendto
+  sync`, `hotkeys sync|remove`, saving in the settings window, `apps disable|enable`, do not
+  write the registry, the real clipboard, the Recycle Bin or the Send To folder. Use
+  `MemoryRegistry`, `MemoryClipboard`, `NullPrompter` and monkeypatching instead. `menuforge
+  shell plan` is safe: it only prints.
+- **Tests that need a window or the clipboard** run in a subprocess on a desktop or window
+  station of their own (`test_settings_window.py`, `test_windows_ui.py`, `test_quick.py`), so
+  the developer never sees or loses anything.
 - **Tests never reach the real Recycle Bin:** the autouse `recycle_bin` fixture replaces it. A test
   that starts a subprocess is not covered by it, so never recycle from one.
 - **`-m system` tests are opt-in** and need the owner's go-ahead: they open windows,
@@ -251,10 +253,10 @@ moving and overwriting files; treat that accordingly.
 - **Never start a program by a bare name.** Go through `launch.start` or `programs.require`:
   Windows looks in the current folder first, and that is the folder the user clicked. For the
   same reason the menu's `python -m` keeps its `-P`.
-- **No `shell=True`, no string-built command lines.** Processes get an argv list. The one exception
-  is `cmd.exe`, which takes a line: only `launch.start_line`, and only with `core/cmdline.py` quoting
-  every word. Batch files go that way too, because Windows gives them to `cmd.exe`.
-  Template values are data, never re-parsed as templates or shell syntax.
+- **No `shell=True`, no string-built command lines.** Processes get an argv list. The one
+  exception is `cmd.exe`, which takes a line: only `launch.start_line`, and only with
+  `core/cmdline.py` quoting every word. Batch files go that way too, because Windows gives them
+  to `cmd.exe`. Template values are data, never re-parsed as templates or shell syntax.
 - **Secrets:** never log, report or echo passwords; never put them in `ctx.report`.
   Do not read `.env*` files.
 - **Git:** do not commit, push, tag or rewrite history unless asked. Always use the
@@ -301,13 +303,13 @@ and items inside it may both be selected.
 user files out of the package. A command added to `BUILTINS` is picked up by the build
 automatically; `packaging/windows/smoke.py` imports every command in the built program.
 
-**Windows specifics.** Paths compare case-insensitively: use `os.path.normcase` for
-equality and sets (not `casefold`, which equates names the file system keeps apart). Expect read-only files, locked files (`PermissionError`), junctions
-and symlinks that must not be followed or recursively deleted, `\\?\`-length paths,
-names that differ only by case, and arguments mangled by the trailing-backslash-before-
-quote rule. Text files may be UTF-8 (with or without BOM), UTF-16 or a legacy code
-page; preserve encoding, BOM and newline style when rewriting (`util.read_text`,
-`detect_encoding`).
+**Windows specifics.** Paths compare case-insensitively: use `os.path.normcase` for equality and
+sets (not `casefold`, which equates names the file system keeps apart). Expect read-only files,
+locked files (`PermissionError`), junctions and symlinks that must not be followed or
+recursively deleted, `\\?\`-length paths, names that differ only by case, and arguments mangled
+by the trailing-backslash-before-quote rule. Text files may be UTF-8 (with or without BOM),
+UTF-16 or a legacy code page; preserve encoding, BOM and newline style when rewriting
+(`util.read_text`, `detect_encoding`).
 
 **Config.** The loader is strict on purpose: unknown keys and wrong types are errors
 that name the location. When adding a setting or entry key, add it to the dataclass,

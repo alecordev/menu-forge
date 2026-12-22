@@ -8,34 +8,42 @@ TOML file to configure it, and a plugin API to extend it.
 - **Scriptable.** Every menu action is also `menuforge <command> ...` with `--dry-run` and `--json`.
 - **Safe by default.** Dry-run preview before destructive actions, no silent overwrites,
   `menuforge undo` for renames and moves, `menuforge doctor` to find and fix problems.
-- **Fast.** `scandir`-based traversal, parallel I/O, lazy imports (running one command loads one module).
+- **Fast.** `scandir`-based traversal, parallel I/O, lazy imports (running one command loads one
+  module).
 - **Configurable.** The whole menu (submenus, separators, presets, per-file-type visibility,
   custom programs) is a TOML file.
 - **Extensible.** A command is a small Python class; drop a file in a plugin folder.
 - **Per-user.** No administrator rights, no DLL loaded into Explorer.
 
-Requires Windows 10/11 and Python 3.12+. The CLI's file commands also work on other platforms.
+Requires Windows 10 or 11 and Python 3.12 or later. It is developed and tested on Windows 10.
 It can also be built into stand-alone programs that need no Python: see
 [packaging/windows](packaging/windows/README.md).
 
 ## Install
+
+You need [uv](https://docs.astral.sh/uv/), which also fetches Python if necessary. In a copy of
+this repository:
 
 ```
 uv tool install .                    # core
 uv tool install ".[all]"             # + image conversion (Pillow) and encryption (cryptography)
 ```
 
-Then, optionally, put it in Explorer:
+Installing changes nothing in Explorer yet. To look at the menu first, or to add it:
 
 ```
-menuforge config init                # writes %APPDATA%\menuforge\menuforge.toml
-menuforge shell install              # registers the context menu for the current user
-menuforge shell uninstall            # removes it again
-menuforge uninstall                  # removes the menu, shortcuts and off-switches
+menuforge shell try                  # show the menu until you press Enter, then put everything back
+menuforge settings                   # choose menus, entries and keyboard shortcuts in a window
+```
+
+Or without the window:
+
+```
+menuforge shell install              # add the context menu for the current user
 menuforge shell status               # what is installed, and whether it matches the config
 menuforge shell restore              # undo the last change to the menu
 menuforge doctor                     # check everything and say how to fix what is wrong
-menuforge shell try                  # show the menu until you press Enter, then put everything back
+menuforge uninstall                  # remove the menu, shortcuts and off-switches
 ```
 
 [RUNBOOK.md](RUNBOOK.md) has the step-by-step version: set up, run, configure, trial use
@@ -195,17 +203,19 @@ any program or command, typed as one line, or one of MenuForge's own commands wi
 | `dir \| more` | In Command Prompt (automatic) | commands of Command Prompt itself, and `\|`, `>`, `&&` |
 
 `{paths}`, `{folder}` and the rest are listed under [Template variables](#template-variables-exec).
-Write what you want passed: a command without `{paths}` gets no file names. Passwords cannot be
-stored in an entry. Nothing is written until you press *Save*.
+Write what you want passed: a command without `{paths}` gets no file names. The window does not
+store MenuForge's password options; do not type a password into a command line either, because the
+settings file is plain text. Nothing is written until you press *Save*.
 
 - **Test...** (in the Add and Edit window) shows what the entry would do with files you choose: the
   full command line, or that the program was not found. *Run it for real* then does it, and a
   command that changes files changes those files.
 - **Duplicate**, **Move to...** (another menu or submenu) and **Add line** (a separator).
-- **Export...** writes the selected entries to a file (Ctrl+click selects several; the title of a menu
-  stands for all of it). **Import...** adds such a file. Imported entries can run any program, so
-  every command is shown first. Passwords, keyboard shortcuts and ticks are not exported, and
-  icons on another computer are not imported.
+- **Export...** writes the selected entries to a file (Ctrl+click selects several; the title of
+  a menu stands for all of it). **Import...** adds such a file. Imported entries can run any
+  program, so every command is shown first. Keyboard shortcuts, ticks and password options are
+  not exported, but command lines are, with all that is in them. Icons on another computer are
+  not imported.
 
 ## Configuration
 
@@ -384,9 +394,10 @@ Every one of those changes is backed up first, and can be rolled back:
 - **All or nothing.** `shell install` builds and validates the complete menu before
   touching the registry, reads it back afterwards, and puts the previous menu back if
   anything fails half-way. Installing a menu that is already in place changes nothing.
-- **`menuforge uninstall`** takes back everything in this table except its own files: the
-  menu, its Send To and keyboard shortcuts, and the off-switches it set. Switches set by you or another
-  tool stay. `--dry-run` lists what it would remove, and it works even if the config is broken.
+- **`menuforge uninstall`** takes back everything in this table except its own files: the menu,
+  its Send To and keyboard shortcuts, and the off-switches it set. Switches set by you or
+  another tool stay. `--dry-run` lists what it would remove, and it works even if the config is
+  broken.
 - **`menuforge shell restore`** puts back the state before the most recent change
   (`shell restore <name>` for an older one; `shell backups` lists them). A restore is
   itself backed up, so running it again undoes it.
@@ -399,8 +410,8 @@ Every one of those changes is backed up first, and can be rolled back:
 - `sendto sync` never replaces or removes a shortcut it did not create, copies each shortcut
   it replaces or removes to the backups folder first, and puts the folder back if it fails.
 - `config init --force` keeps the previous file as `menuforge.toml.<time>.bak`.
-- The 40 most recent registry backups are kept, and the 40 most recent Send To copies. The
-  launcher's log starts anew at about 1 MB and keeps one old file.
+- The 40 most recent backups of each kind are kept: registry, Send To, keyboard shortcuts and
+  settings. The launcher's log starts anew at about 1 MB and keeps one old file.
 
 Empty parent keys created on the way to MenuForge's own (for example
 `HKCU\Software\Classes\Drive\shell`) are left in place after an uninstall or restore: they
@@ -410,9 +421,9 @@ have no effect, and removing keys MenuForge does not own is exactly what it prom
 
 File commands run side by side; that is how Explorer uses them. These take turns:
 
-- **Settings** (`shell`, `apps`, `sendto`, `config enable|disable|init`, `uninstall`) and
-  **`undo`**: one process at a time. A second one waits up to 10 seconds, then stops with a
-  message and changes nothing.
+- **Settings** (`shell`, `apps`, `sendto`, `hotkeys`, `config`, `uninstall` and saving in the
+  settings window) and **`undo`**: one process at a time. A second one waits up to 10 seconds,
+  then stops with a message and changes nothing.
 - **`sync`** refuses to start while another sync on this PC uses one of its folders, or a folder
   inside or around it.
 
@@ -430,9 +441,10 @@ anything locked. They do not reach other PCs that work on the same network folde
 
 ### What cannot be undone
 
-Permanent deletion, `shred`, files replaced by `--conflict overwrite` or `sync`, `sync --mode mirror`
-deletions without `--recycle`, and `find-replace` without `--backup`. Commands that delete in bulk ask first (`--yes`
-skips the question), and mirroring from an empty source is refused.
+Permanent deletion, `shred`, files replaced by `--conflict overwrite` or `sync`, `sync --mode
+mirror` deletions without `--recycle`, and `find-replace` without `--backup`. Commands that
+delete in bulk ask first (`--yes` skips the question), and mirroring from an empty source is
+refused.
 
 Two commands change the whole PC, on your explicit request and with administrator rights, and
 are not covered by `uninstall` or `shell restore`: `regsvr` (reverse it with `--unregister`) and
@@ -445,10 +457,10 @@ menuforge doctor                     # add --json for scripts
 menuforge doctor D:\Photos           # also look for files left by interrupted runs
 ```
 
-Checks the configuration, the programs it names, whether the installed menu and "Send to"
-shortcuts match it and start a program that exists, the backups, and interrupted runs. Each
-problem comes with the command that fixes it. It changes nothing, and exits with `1` if there is
-a problem.
+Checks the configuration, the programs it names, whether the installed menu, "Send to" entries
+and keyboard shortcuts match it and start a program that exists, the backups, and interrupted
+runs. Each problem comes with the command that fixes it. It changes nothing, and exits with `1`
+if there is a problem.
 
 ## Other programs' menu entries
 
@@ -538,11 +550,22 @@ Plugins are ordinary Python code running with your privileges: only load ones yo
 
 ## Development
 
-See [AGENTS.md](AGENTS.md).
+[AGENTS.md](AGENTS.md) has the design, the rules every change keeps, and how to add a command. It is
+written for people and coding agents alike. In PowerShell:
 
 ```
 uv sync
-uv run pytest
-uv run ruff check . && uv run ruff format --check . && uv run mypy
+uv run pytest                        # never touches your registry, clipboard or Recycle Bin
+uv run ruff format .
+uv run ruff check .
+uv run mypy
 packaging\windows\build.ps1          # optional: stand-alone programs, see packaging/windows
 ```
+
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). Report security problems as described in
+[SECURITY.md](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE). The software comes without any warranty: it moves, changes and deletes files, so use
+`--dry-run` and keep backups.

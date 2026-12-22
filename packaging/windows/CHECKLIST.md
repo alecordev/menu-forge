@@ -40,14 +40,13 @@ On Windows 11 every step below starts with *Show more options* (or Shift+F10).
 - [ ] **4.** **Copy path**, then paste somewhere: the full path. No console window flashes.
 - [ ] **5.** Shift+right-click the empty area of the `files` folder: **Terminal here** and
       **Terminal here (administrator)** are both there. Without Shift, only the first.
-
 - [ ] **5a.** Right-click the empty area of `files`, **MenuForge Quick** > **UUID**, then paste: a
       UUID. Nothing opened. The same menu is on the desktop, and not on a file.
 - [ ] **5b.** **Secret (hex)**, then paste: 64 characters. Press Win+V: the UUID is in the history
       (if you have it on), the secret is not.
-
 - [ ] **5c.** Wait a minute after 5b without copying anything, then paste: nothing.
-- [ ] **5d.** Copy `{"a":1}`, then **Convert copied text** > **Format JSON**, and paste: three lines.
+- [ ] **5d.** Copy `{"a":1}`, then **Convert copied text** > **Format JSON**, and paste: three
+      lines.
 
 ## Many files at once
 
@@ -72,8 +71,8 @@ On Windows 11 every step below starts with *Show more options* (or Shift+F10).
       Windows asks for permission and names Windows Command Processor, or the terminal you
       chose, never a program from the test folder. Answer **No**: nothing opens, and MenuForge
       says so or stays quiet, but does not crash.
-- [ ] **13.** Again, answer **Yes**: an elevated Command Prompt opens in the `files` folder. Close it.
-      Without Shift, **Terminal here** opens a normal one in the same folder.
+- [ ] **13.** Again, answer **Yes**: an elevated Command Prompt opens in the `files` folder.
+      Close it. Without Shift, **Terminal here** opens a normal one in the same folder.
 
 ## Clean up
 
@@ -85,21 +84,22 @@ On Windows 11 every step below starts with *Show more options* (or Shift+F10).
 
 After the trial, because saving in this window changes the menu for real (and here takes it back).
 
-- [ ] **16.** `& $mf settings` opens the window. On *Menu entries* untick **Timestamp**; on *Windows*
-      tick the **Menus** and **Keyboard shortcuts**; *Save*. Right-click empty space in a folder:
-      **MenuForge Quick** has no Timestamp.
+- [ ] **16.** `& $mf settings` opens the window. On *Menu entries* untick **Timestamp**; on
+      *Windows* tick the **Menus** and **Keyboard shortcuts**; *Save*. Right-click empty space
+      in a folder: **MenuForge Quick** has no Timestamp.
 - [ ] **17.** Press Ctrl+Alt+U in any program and paste: a UUID (the first time can take a second).
 - [ ] **17a.** *Add...* an entry: name `List`, menu *MenuForge Quick*, command `dir`, tick *Keep its
       window open*; OK, *Save*. Right-click empty space, **List**: a Command Prompt shows that
       folder. Untick the entry, *Save*: gone from the menu, still in the window. *Delete* it.
-- [ ] **17b.** *Add...*, command `notepad {paths}`, *Test...*: choose a text file, and the full path of
-      Notepad is shown. *Run it for real* opens the file. Cancel the entry.
+- [ ] **17b.** *Add...*, command `notepad {paths}`, *Test...*: choose a text file, and the full
+      path of Notepad is shown. *Run it for real* opens the file. Cancel the entry.
 - [ ] **17c.** *Undo last save...*: the menu goes back to how it was before the last save. Press it
       again: the newer one is back.
 - [ ] **18.** Untick both again and *Save*. The menus are gone, Ctrl+Alt+U does nothing, and
       *MenuForge Quick* is gone from the Start menu.
-- [ ] **19.** `& $mf config restore` twice: the first time brings the settings before the last save
-      back, the second time the last ones again. `& $mf uninstall --dry-run` says there is nothing to remove.
+- [ ] **19.** `& $mf config restore` twice: the first time brings the settings before the last
+      save back, the second time the last ones again. `& $mf uninstall --dry-run` says there is
+      nothing to remove.
 
 Then delete the `menuforge-check-...` folder and empty those two files from the Recycle Bin.
 
