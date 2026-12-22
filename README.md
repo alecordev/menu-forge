@@ -410,8 +410,10 @@ Plugins are ordinary Python code running with your privileges: only load ones yo
 
 - `delete-pattern`, `delete-empty`, `delete-locked`, `dedupe --action delete` and
   `sync --mode mirror` need `--yes` in scripts; without it they delete nothing and exit with `2`.
-- If the Recycle Bin is turned off, or an item is too big for it, Windows itself asks before
-  deleting for good. Use `--no-recycle` in unattended scripts where that can happen.
+- A command that uses the Recycle Bin refuses to run where the bin is switched off, and keeps
+  and reports an item that is too large for it; otherwise Windows would open a window and ask.
+  If the size of the bin was never set, 5% of the drive is assumed. `--no-recycle` deletes
+  permanently instead.
 - "Send to" shortcuts cannot be created if the program is in a folder whose name has characters
   outside the PC's own code page (for example Chinese on a Western PC).
 - Windows 11: classic context menu only (see above).

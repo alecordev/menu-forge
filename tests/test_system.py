@@ -2,7 +2,7 @@
 
 They are excluded from the default run because they briefly open windows, use
 the real clipboard (text is restored), write a scratch key under HKCU\\Software,
-and put one small file in the Recycle Bin.
+and put four small files in the Recycle Bin.
 """
 
 import os
@@ -35,6 +35,11 @@ def test_recycle(tmp_path: Path) -> None:
     victim.write_text("safe to delete")
     winapi.recycle(str(victim))
     assert not victim.exists()
+    several = [tmp_path / f"menuforge-selftest-recycle-me-{n}.txt" for n in range(3)]
+    for path in several:
+        path.write_text("safe to delete")
+    winapi.recycle(*map(str, several))
+    assert not any(path.exists() for path in several)
     with pytest.raises(OSError):
         winapi.recycle(str(tmp_path / "does-not-exist.txt"))
 

@@ -6,10 +6,11 @@ import hashlib
 import os
 import stat
 from collections import defaultdict
+from functools import partial
 from pathlib import Path
 
 from menuforge.core.command import Command
-from menuforge.core.context import Context
+from menuforge.core.context import Check, Context
 from menuforge.core.options import opt
 from menuforge.core.parallel import pmap
 from menuforge.core.util import Stamp, check_unchanged, human_size, parse_size, temp_sibling
@@ -104,6 +105,7 @@ class Dedupe(Command):
             action = "report"
         wasted = 0
         result = []
+        to_bin: list[tuple[Path, Check | None]] = []
         for group in sorted(groups, key=lambda g: sorted(g)[0]):
             if opts.keep == "shortest-path":
                 ordered = sorted(group, key=lambda p: (len(p), p))
@@ -117,25 +119,29 @@ class Dedupe(Command):
             result.append({"keep": keeper, "duplicates": extras, "size": size})
             ctx.report.info("keep", keeper, human_size(size))
             for extra in extras:
-                self._handle(ctx, action, keeper, extra, stamps)
+                still_duplicates = partial(self._still_duplicates, keeper, extra, stamps)
+                if action == "recycle":
+                    to_bin.append((Path(extra), still_duplicates))
+                else:
+                    self._handle(ctx, action, Path(keeper), Path(extra), still_duplicates)
+        ctx.fs.recycle(to_bin)
         ctx.report.data["groups"] = result
         ctx.report.data["wasted_bytes"] = wasted
         ctx.report.info("total", f"{len(result)} group(s)", f"{human_size(wasted)} in duplicates")
 
     @staticmethod
+    def _still_duplicates(keeper: str, extra: str, stamps: dict[str, Stamp]) -> None:
+        check_unchanged(keeper, stamps[keeper])
+        check_unchanged(extra, stamps[extra])
+
+    @staticmethod
     def _handle(
-        ctx: Context, action: str, keeper_name: str, extra_name: str, stamps: dict[str, Stamp]
+        ctx: Context, action: str, keeper: Path, extra: Path, still_duplicates: Check
     ) -> None:
-        keeper, extra = Path(keeper_name), Path(extra_name)
-
-        def still_duplicates() -> None:
-            check_unchanged(keeper, stamps[keeper_name])
-            check_unchanged(extra, stamps[extra_name])
-
         if action == "report":
             ctx.report.info("duplicate", extra)
-        elif action in ("delete", "recycle"):
-            ctx.fs.delete(extra, recycle=action == "recycle", check=still_duplicates)
+        elif action == "delete":
+            ctx.fs.delete(extra, check=still_duplicates)
         else:
 
             def link() -> None:

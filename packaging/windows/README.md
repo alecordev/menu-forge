@@ -140,5 +140,6 @@ These are deliberate; change them in `menuforge.spec` if your needs differ.
   and in the default build image conversion and an
   encrypt/decrypt round trip).
   `-Lean` and `-Small` folder builds passed with an earlier version and were not rebuilt since.
-  **Not verified:** `menuforgew.exe` started by Explorer, and the Tk dialogs in the built
-  form; check those by hand with [CHECKLIST.md](CHECKLIST.md).
+  **Not verified:** `menuforgew.exe` started by Explorer, the Tk dialogs, and the Recycle Bin in
+  the built form (from source it is, by `pytest -m system -k recycle`); check those by hand with
+  [CHECKLIST.md](CHECKLIST.md).

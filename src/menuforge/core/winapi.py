@@ -233,7 +233,7 @@ class _SHFILEOPSTRUCTW(ctypes.Structure):
     _fields_ = (
         ("hwnd", wt.HWND),
         ("wFunc", wt.UINT),
-        ("pFrom", wt.LPCWSTR),
+        ("pFrom", ctypes.c_void_p),  # a list with NULs in it, so not a plain LPCWSTR
         ("pTo", wt.LPCWSTR),
         ("fFlags", ctypes.c_ushort),
         ("fAnyOperationsAborted", wt.BOOL),
@@ -242,31 +242,57 @@ class _SHFILEOPSTRUCTW(ctypes.Structure):
     )
 
 
+def _volume_root(path: str) -> str:
+    """The drive root or mount point ``path`` is on, with a backslash at the end."""
+    kernel32 = _dll("kernel32")
+    kernel32.GetVolumePathNameW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
+    root = ctypes.create_unicode_buffer(32768)
+    if not kernel32.GetVolumePathNameW(os.path.abspath(path), root, len(root)):
+        raise _last_error(path)
+    return root.value
+
+
 def has_recycle_bin(path: str) -> bool:
     """Only fixed drives have one; network shares and USB sticks do not."""
     kernel32 = _dll("kernel32")
-    kernel32.GetVolumePathNameW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
     kernel32.GetDriveTypeW.argtypes = [wt.LPCWSTR]
     kernel32.GetDriveTypeW.restype = wt.UINT
-    root = ctypes.create_unicode_buffer(32768)
-    if not kernel32.GetVolumePathNameW(os.path.abspath(path), root, len(root)):
+    try:
+        return bool(kernel32.GetDriveTypeW(_volume_root(path)) == 3)  # DRIVE_FIXED
+    except OSError:
         return False
-    return bool(kernel32.GetDriveTypeW(root.value) == 3)  # DRIVE_FIXED
 
 
-def recycle(path: str) -> None:
-    """Send a file or folder to the Recycle Bin."""
+def volume_id(path: str) -> str:
+    """The "{...}" id of the volume ``path`` is on."""
+    kernel32 = _dll("kernel32")
+    kernel32.GetVolumeNameForVolumeMountPointW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
+    name = ctypes.create_unicode_buffer(64)
+    if not kernel32.GetVolumeNameForVolumeMountPointW(_volume_root(path), name, len(name)):
+        raise _last_error(path)
+    return "{" + name.value.partition("{")[2].partition("}")[0] + "}"
+
+
+def recycle(*paths: str) -> None:
+    """Send files or folders to the Recycle Bin.
+
+    When this raises, some of them may be there already: look at which ones still exist.
+    """
     shell32 = _dll("shell32")
     # FO_DELETE; FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI
     # FOF_WANTNUKEWARNING (0x4000): where there is no Recycle Bin (network shares, some
     # removable drives, items over the quota) the shell would otherwise delete for
     # good and still report success.
     flags = 0x4 | 0x10 | 0x40 | 0x400 | 0x4000
-    op = _SHFILEOPSTRUCTW(None, 3, os.path.abspath(path) + "\0", None, flags)
+    # Each path ends with a NUL, and another NUL ends the list.
+    text = "".join(f"{os.path.abspath(path)}\0" for path in paths) + "\0"
+    data = text.encode("utf-16-le", "surrogatepass")
+    buffer = (ctypes.c_char * len(data)).from_buffer_copy(data)  # must outlive the call
+    op = _SHFILEOPSTRUCTW(None, 3, ctypes.addressof(buffer), None, flags)
     shell32.SHFileOperationW.argtypes = [ctypes.POINTER(_SHFILEOPSTRUCTW)]
     result = shell32.SHFileOperationW(ctypes.byref(op))
     if result or op.fAnyOperationsAborted:
-        raise OSError(result, f"could not move to the Recycle Bin: {path}")
+        raise OSError(result, f"could not move to the Recycle Bin: {', '.join(paths)}")
 
 
 # ------------------------------------------------------ times and attributes

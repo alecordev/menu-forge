@@ -62,6 +62,7 @@ src/menuforge/
     registry.py          lazy command registry + plugin loading
     lock.py              locks between processes (named mutexes): settings, undo, sync folders
     programs.py          finds programs without looking in the current folder
+    recycling.py         what the Recycle Bin of a drive accepts (reads the registry, never writes)
     walk.py              os.scandir traversal, Matcher (glob include/exclude)
     parallel.py          pmap(): bounded, lazy thread-pool map
     journal.py           undo journal, written while the run goes on
@@ -125,7 +126,9 @@ violates one is a bug even if tests pass.
    before acting (`check=` on `copy`/`delete`, `util.check_unchanged`). Every bulk delete asks
    through `ctx.confirm`, and nothing is mirrored from an empty source. A question nobody
    confirmed sets `report.unconfirmed`, and the CLI must not exit with 0 then.
-   A command that recycles calls `ctx.require_recycle_bin` first: elsewhere Windows deletes for good.
+   A command that recycles calls `ctx.require_recycle_bin` first, and sends many items with one
+   `ctx.fs.recycle([(path, check), ...])`: it refuses what the bin cannot take, because Windows
+   would open a window and ask, which hangs a script.
 5. **Everything the user should know goes in `ctx.report`**, not `print`. Structured
    results go in `ctx.report.data` (it becomes the `--json` output; treat keys as API).
 6. **User interaction only via `ctx.prompter`; clipboard only via `ctx.clipboard`.**

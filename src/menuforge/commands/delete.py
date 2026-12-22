@@ -36,10 +36,12 @@ class DeletePermanent(Command):
         items = ctx.top_level()  # a folder takes its selected children with it
         if opts.recycle:
             ctx.require_recycle_bin(items)
-        if not opts.recycle and not ctx.confirm(f"Permanently delete {len(items)} item(s)?"):
+            ctx.fs.recycle([(item, None) for item in items])
+            return
+        if not ctx.confirm(f"Permanently delete {len(items)} item(s)?"):
             return
         for item in items:
-            ctx.fs.delete(item, recycle=opts.recycle)
+            ctx.fs.delete(item)
 
 
 @dataclasses.dataclass(slots=True)
@@ -59,6 +61,21 @@ class DeletePattern(Command):
     accepts = Accepts(files=False)
     destructive = True
     Options = DeletePatternOptions
+
+    @staticmethod
+    def _recycle(ctx: Context, matches: list[os.DirEntry[str]]) -> None:
+        """Outermost folders first; what is inside one goes with it, unless it has to stay."""
+        pending = [(Path(e.path), e.is_dir(follow_symlinks=False)) for e in matches]
+        while pending:
+            folders = {path for path, is_dir in pending if is_dir}
+            outermost = [path for path, _ in pending if folders.isdisjoint(path.parents)]
+            gone = set(ctx.fs.recycle([(path, None) for path in outermost]))
+            tried = set(outermost)
+            pending = [
+                (path, is_dir)
+                for path, is_dir in pending
+                if path not in tried and gone.isdisjoint(path.parents)
+            ]
 
     def run(self, ctx: Context, opts: DeletePatternOptions) -> None:
         if not opts.patterns:
@@ -88,13 +105,16 @@ class DeletePattern(Command):
             if not ctx.confirm(question):
                 return
         for matches in found:
+            if opts.recycle:
+                self._recycle(ctx, matches)
+                continue
             removed: list[str] = []
             for entry in matches:
                 # Skip anything inside a folder this run already deleted.
                 if any(entry.path.startswith(prefix) for prefix in removed):
                     continue
                 is_dir = entry.is_dir(follow_symlinks=False)
-                if ctx.fs.delete(Path(entry.path), recycle=opts.recycle) and is_dir:
+                if ctx.fs.delete(Path(entry.path)) and is_dir:
                     removed.append(entry.path + os.sep)
 
 

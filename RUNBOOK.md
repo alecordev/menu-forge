@@ -248,7 +248,8 @@ look there for files left by an interrupted run.
 | "another sync is using ..." | A sync of the same or an overlapping folder is running. Let it finish |
 | "nothing to mirror in ..." | The source is empty: check that the drive or network share is connected |
 | A script stops with exit code 2 at a deletion | Bulk deletes ask first: add `--yes` |
-| "is on a drive without a Recycle Bin" | Add `--no-recycle`, or untick *recycle* in the dialog, to delete permanently |
+| "no Recycle Bin here" | A network folder, a USB stick, or the bin is switched off in Windows. Add `--no-recycle`, or untick *recycle* in the dialog, to delete permanently |
+| "kept: too large for it" | The item is larger than that drive's Recycle Bin. Make the bin larger (right-click it, *Properties*) or use `--no-recycle` |
 | A submenu you switched off is back | It was renamed. Switch it off again and give it an `id` in the config |
 | Files named `.mf-<letters>.tmp` | Your files, from an interrupted rename: `menuforge undo` puts the names back |
 | Files named `.<letters>.mftmp` | Left by an interrupted run; delete them when no command is running |

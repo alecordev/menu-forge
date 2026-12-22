@@ -7,12 +7,13 @@ from typing import Any
 import pytest
 
 from menuforge.config.model import Settings
-from menuforge.core import lock, winapi
+from menuforge.core import lock, recycling, winapi
 from menuforge.core.clipboard import MemoryClipboard
 from menuforge.core.context import Context, make_journal
 from menuforge.core.options import build
 from menuforge.core.registry import registry
 from menuforge.core.util import unique_path
+from menuforge.shell.registry import MemoryRegistry
 from menuforge.ui.prompt import NullPrompter
 
 
@@ -38,11 +39,14 @@ def recycle_bin(
     if request.node.get_closest_marker("system"):
         return folder
 
-    def recycle(path: str) -> None:
+    def recycle(*items: str) -> None:
         winapi._dll("shell32")  # still refuses off Windows
-        os.rename(path, unique_path(folder / Path(path).name))
+        for path in items:
+            os.rename(path, unique_path(folder / Path(path).name))
 
     monkeypatch.setattr(winapi, "recycle", recycle)
+    # The result must not depend on how the bin of this PC is set up.
+    monkeypatch.setattr(recycling, "_registry", MemoryRegistry)
     return folder
 
 

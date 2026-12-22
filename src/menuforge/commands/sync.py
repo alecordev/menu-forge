@@ -180,8 +180,11 @@ class Sync(Command):
                 _expect(source / b[0], None)
                 _expect(target / b[0], b)
 
-            for b in extras:
-                ctx.fs.delete(target / b[0], recycle=opts.recycle, check=partial(still_extra, b))
+            if opts.recycle:
+                ctx.fs.recycle([(target / b[0], partial(still_extra, b)) for b in extras])
+            else:
+                for b in extras:
+                    ctx.fs.delete(target / b[0], check=partial(still_extra, b))
             if not ctx.dry_run and target.is_dir():
                 # Drop folders that no longer exist in the source and are now empty.
                 for entry in sorted(

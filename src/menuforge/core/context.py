@@ -5,6 +5,7 @@ gives every command dry-run, cancellation, per-item error reporting and undo
 journalling without having to implement any of them.
 """
 
+import contextlib
 import dataclasses
 import os
 import shutil
@@ -12,11 +13,12 @@ import stat
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterable
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 from menuforge.config.model import Settings
-from menuforge.core import paths, winapi
+from menuforge.core import paths, recycling, winapi
 from menuforge.core.clipboard import Clipboard, ReadOnlyClipboard, SystemClipboard
 from menuforge.core.journal import Journal
 from menuforge.core.parallel import default_workers
@@ -38,6 +40,9 @@ from menuforge.ui.prompt import NullPrompter, Prompter
 Status = Literal["ok", "planned", "skipped", "error", "info"]
 Conflict = Literal["skip", "overwrite", "rename", "newer", "error"]
 CONFLICTS: tuple[str, ...] = ("skip", "overwrite", "rename", "newer", "error")
+Check = Callable[[], None]  # raises OSError to leave an item as it is
+_TO_BIN = "to Recycle Bin"
+_RECYCLE_AT_ONCE = 100  # items per call to Windows; cancelling takes effect between calls
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -118,6 +123,7 @@ class FileOps:
         self._claimed: set[str] = set()
         self._replaceable: set[str] = set()
         self._planned_dirs: set[str] = set()
+        self._bin_limits: dict[Path, int] = {}  # folder -> recycling.capacity
         self._lock = threading.Lock()
 
     def apply(self, action: str, path: object, fn: Callable[[], object], detail: str = "") -> bool:
@@ -275,13 +281,13 @@ class FileOps:
         check: Callable[[], None] | None = None,
     ) -> bool:
         """``check`` runs right before the deletion and raises to keep the item."""
+        if recycle:
+            return bool(self.recycle([(path, check)], action))
 
         def do() -> None:
             if check is not None:
                 check()
-            if recycle:
-                winapi.recycle(str(path))
-            elif is_link_dir(path):
+            if is_link_dir(path):
                 path.rmdir()  # remove the link itself, never what it points to
             elif path.is_dir():
                 shutil.rmtree(path, onexc=force_remove)
@@ -292,7 +298,67 @@ class FileOps:
                     os.chmod(path, stat.S_IWRITE)
                     path.unlink()
 
-        return self.apply(action, path, do, "to Recycle Bin" if recycle else "")
+        return self.apply(action, path, do)
+
+    def recycle(
+        self, items: Iterable[tuple[Path, Check | None]], action: str = "delete"
+    ) -> list[Path]:
+        """Send items to the Recycle Bin, many per call to Windows because each call is slow.
+
+        No item may be inside another one of the same call. Returns those that went (in a
+        dry run: that would go).
+        """
+        done: list[Path] = []
+        todo = list(items)
+        for start in range(0, len(todo), _RECYCLE_AT_ONCE):
+            if self._ctx.cancel.is_set():
+                raise Cancelled
+            group = todo[start : start + _RECYCLE_AT_ONCE]
+            ready = [item for item in group if self._can_recycle(*item, action)]
+            if len(ready) > 1 and not self._ctx.dry_run:
+                # Windows stops at the first item it cannot move and does not say which.
+                # So see what is gone, and try the rest one by one for a reason each.
+                with contextlib.suppress(OSError):
+                    winapi.recycle(*(str(path) for path, _check in ready))
+                left = []
+                for path, check in ready:
+                    if os.path.lexists(path):
+                        left.append((path, check))
+                    else:
+                        self._ctx.report.add(action, path, _TO_BIN)
+                        done.append(path)
+                ready = left
+            for path, check in ready:
+                if self.apply(action, path, partial(self._recycle_one, path, check), _TO_BIN):
+                    done.append(path)
+        return done
+
+    def _can_recycle(self, path: Path, check: Check | None, action: str) -> bool:
+        """Report an item that must stay. Also in a dry run, which has to predict it."""
+        try:
+            if not os.path.lexists(path):
+                raise FileNotFoundError(2, "no longer exists")
+            if check is not None and not self._ctx.dry_run:
+                check()
+            if path.parent not in self._bin_limits:
+                self._bin_limits[path.parent] = recycling.capacity(path.parent)
+            limit = self._bin_limits[path.parent]
+            if not limit:
+                raise OSError("kept: no Recycle Bin here; --no-recycle deletes permanently")
+            if not recycling.fits(path, limit):
+                raise OSError("kept: too large for it; --no-recycle deletes permanently")
+        except OSError as exc:
+            self._ctx.report.error(action, path, f"{_TO_BIN}: {exc.strerror or exc}")
+            return False
+        return True
+
+    @staticmethod
+    def _recycle_one(path: Path, check: Check | None) -> None:
+        if check is not None:
+            check()
+        winapi.recycle(str(path))
+        if os.path.lexists(path):
+            raise OSError("Windows did not move it")
 
     def rmdir(self, path: Path) -> bool:
         return self.apply("rmdir", path, path.rmdir)
@@ -360,11 +426,11 @@ class Context:
     def require_recycle_bin(self, folders: Iterable[Path]) -> None:
         """Refuse up front where Windows would delete for good, or ask about every file."""
         for folder in folders:
-            if not (winapi.IS_WINDOWS and winapi.has_recycle_bin(str(folder))):
+            if not recycling.capacity(folder):
                 raise OptionError(
-                    f"{folder} is on a drive without a Recycle Bin (network, USB stick); nothing "
-                    "was changed. Turn the 'recycle' option off (--no-recycle) to delete "
-                    "permanently"
+                    f"{folder}: no Recycle Bin here (network folder, USB stick, or switched off "
+                    "in Windows); nothing was changed. Turn the 'recycle' option off "
+                    "(--no-recycle) to delete permanently"
                 )
 
     def resolve(self, path: Path) -> Path:
