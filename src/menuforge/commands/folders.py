@@ -13,7 +13,7 @@ from menuforge.core.context import Context
 from menuforge.core.options import opt
 from menuforge.core.parallel import pmap
 from menuforge.core.util import human_size, read_text
-from menuforge.errors import OptionError
+from menuforge.errors import CommandError, OptionError
 
 _INVALID = re.compile(r'[<>:"|?*\x00-\x1f]')  # ':' too: names here are relative
 
@@ -159,7 +159,7 @@ class ChangeIconOptions:
 class ChangeIcon(Command):
     name = "change-icon"
     title = "Change folder icon..."
-    description = "Give the selected folders a custom icon."
+    description = "Give the selected folders or drives a custom icon."
     group = "Folders"
     accepts = Accepts(files=False)
     Options = ChangeIconOptions
@@ -207,4 +207,19 @@ class ChangeIcon(Command):
 
         for folder in ctx.selection:
             detail = "reset" if opts.reset else resource
-            ctx.fs.apply("icon", folder, partial(change, folder), detail)
+            if folder.parent == folder and re.fullmatch(r"[A-Za-z]:", folder.drive):
+                wanted = None if opts.reset else resource
+                ctx.fs.apply("icon", folder, partial(self._drive, folder, wanted), detail)
+            else:
+                ctx.fs.apply("icon", folder, partial(change, folder), detail)
+
+    @staticmethod
+    def _drive(root: Path, icon: str | None) -> None:
+        """A drive has no desktop.ini; Windows keeps its icon in the registry."""
+        from menuforge.shell import explorer
+
+        try:
+            explorer.set_drive_icon(explorer.registry(), root.drive[0], icon)
+        except CommandError as exc:
+            raise OSError(str(exc)) from None
+        winapi.notify_shell_changed()

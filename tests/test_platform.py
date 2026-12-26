@@ -271,8 +271,8 @@ class TestWinRegistry:
         assert count > 100 and all(
             path.startswith("hkcu\\software\\classes\\") for path in fake.writes
         )
-        assert len(menu.owned_keys(reg)) == 4  # files, folders, empty space, Quick
-        assert menu.uninstall(reg) == 4 and menu.owned_keys(reg) == []
+        assert len(menu.owned_keys(reg)) == 5  # files, folders, empty space, drives, Quick
+        assert menu.uninstall(reg) == 5 and menu.owned_keys(reg) == []
         assert not any("menuforge" in key for key in fake.keys)
 
     def test_unavailable_off_windows(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -384,6 +384,9 @@ class TestWinapi:
             lambda: winapi.delete_on_reboot(target),
             lambda: winapi.locking_processes(target),
             lambda: winapi.run_elevated("x", []),
+            winapi.user_sid,
+            lambda: winapi.is_in_use(target),
+            winapi.recycle_bin_content,
         ):
             with pytest.raises(UnsupportedError):
                 call()

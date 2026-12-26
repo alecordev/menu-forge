@@ -23,6 +23,13 @@ _MODES = {
     "each": "For each item, one after the other",
     "parallel": "For each item, all at the same time",
 }
+_PLACES = {
+    "files": "Files",
+    "dirs": "Folders",
+    "background": "Empty space, desktop",
+    "drives": "Drives",
+    "computer": "This PC",
+}
 _HELP = (
     "{paths} is everything selected, {path} the first item, {folder} the folder. "
     "Examples:  code {paths}   or   git status   or   dir | more"
@@ -165,15 +172,17 @@ class EntryWindow:
             "What you do not set is asked for, or left at its default.",
         )  # fmt: skip
 
-        self.shown = {name: tk.BooleanVar(frame) for name in ("files", "dirs", "background")}
+        self.shown = {name: tk.BooleanVar(frame) for name in _PLACES}
         self.shift = tk.BooleanVar(frame)
         self.extensions = tk.StringVar(frame)
         where = ttk.Frame(frame)
-        for at, (name, text) in enumerate(
-            (("files", "Files"), ("dirs", "Folders"), ("background", "Empty space, desktop"))
-        ):
-            ttk.Checkbutton(where, text=text, variable=self.shown[name]).grid(row=0, column=at)
-        ttk.Checkbutton(where, text="Only with Shift", variable=self.shift).grid(row=0, column=3)
+        for at, (name, text) in enumerate(_PLACES.items()):
+            ttk.Checkbutton(where, text=text, variable=self.shown[name]).grid(
+                row=at // 3, column=at % 3, sticky="w"
+            )
+        ttk.Checkbutton(where, text="Only with Shift", variable=self.shift).grid(
+            row=1, column=2, sticky="w"
+        )
         self._when_rows = [
             *self._add("Show on", where),
             *self._add("Only for", ttk.Entry(frame, textvariable=self.extensions),

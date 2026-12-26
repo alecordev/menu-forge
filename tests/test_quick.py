@@ -17,6 +17,7 @@ from menuforge.commands import generate
 from menuforge.config import model
 from menuforge.core import context, paths
 from menuforge.core.clipboard import MemoryClipboard
+from menuforge.core.registry import registry
 from menuforge.errors import ConfigError, OptionError
 from menuforge.shell import backup, launcher, menu
 from menuforge.shell.registry import MemoryRegistry
@@ -146,12 +147,17 @@ class TestMenu:
         titles = [v["MUIVerb"] for k, v in plan.items() if k.startswith(f"{self.ROOT}\\shell\\")
                   and "MUIVerb" in v]  # fmt: skip
         assert titles[:5] == ["UUID", "Secret (hex)", "Secret (URL-safe)", "Password", "Timestamp"]
+        tops = [entry for entry in model.load().quick if not entry.separator]
+        at = next(i for i, entry in enumerate(tops) if entry.id == "windows")
+        assert [e.id for e in tops[at:]] == [
+            *("windows", "windows-tools", "power", "select-all", "settings")
+        ]
+        rest = [e for top in tops[at:] for e in top.walk()]
         assert titles[5:] == [
             "Convert copied text",
             *("Format JSON", "Minify JSON", "Base64 encode", "Base64 decode"),
             *("URL encode", "URL decode", "Remove formatting", "SHA-256 of the text"),
-            "Settings...",
-        ]
+        ] + [entry.title or registry.get(entry.command).title for entry in rest]
         others = [k for k in plan if "MenuForge.Quick" in k and not k.startswith(self.ROOT)]
         assert others == [], "only on empty space unless asked for"
         assert not any("uuid" in k for k in plan if "MenuForge.Quick" not in k)
@@ -192,6 +198,10 @@ class TestMenu:
             "secret-url",
             "timestamp",
             "@convert-copied-text",
+            "@windows",
+            "@windows-tools",
+            "@power",
+            "select-all",
             "settings",
         ]
         model.set_enabled(None, everything, False)

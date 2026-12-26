@@ -64,4 +64,20 @@ BUILTINS: dict[str, str] = {
     "regsvr": "menuforge.commands.launch:Regsvr",
     "exec": "menuforge.commands.launch:Exec",
     "mail": "menuforge.commands.mail:Mail",
+    # access
+    "take-ownership": "menuforge.commands.access:TakeOwnership",
+    "block-access": "menuforge.commands.access:BlockAccess",
+    "firewall-block": "menuforge.commands.access:Firewall",
+    # Windows (the Quick menu)
+    "windows-tool": "menuforge.commands.system:WindowsTool",
+    "power": "menuforge.commands.system:Power",
+    "restart-explorer": "menuforge.commands.system:RestartExplorer",
+    "explorer-view": "menuforge.commands.system:ExplorerView",
+    "select-all": "menuforge.commands.system:SelectAll",
+    "clean-temp": "menuforge.commands.system:CleanTemp",
+    "empty-recycle-bin": "menuforge.commands.system:EmptyRecycleBin",
+    "free-memory": "menuforge.commands.system:FreeMemory",
+    "fix-printing": "menuforge.commands.system:FixPrinting",
+    "block-input": "menuforge.commands.system:BlockInput",
+    "copy-ip": "menuforge.commands.system:CopyIp",
 }

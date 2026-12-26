@@ -53,6 +53,7 @@ class When:
     dirs: bool = opt(True)
     background: bool = opt(False, help="Show when right-clicking empty space inside a folder")
     drives: bool = opt(False)
+    computer: bool = opt(False, help="Show on This PC; only for commands that need no file")
     extensions: list[str] = opt(factory=list, help="Only for these file extensions")
     min: int = opt(1)
     max: int | None = opt(None)
@@ -176,7 +177,7 @@ def _entry(raw: Any, where: str, *, sendto: bool = False) -> MenuEntry:
             raise ConfigError(f"{where}.when: min cannot be negative and max must be at least 1")
         if when.max is not None and when.min > when.max:
             raise ConfigError(f"{where}.when: min ({when.min}) is larger than max ({when.max})")
-        if not (when.files or when.dirs or when.background or when.drives):
+        if not (when.files or when.dirs or when.background or when.drives or when.computer):
             raise ConfigError(f"{where}.when: the entry would never be shown")
     if "items" in raw:
         items = _typed(raw["items"], list, f"{where}.items")
@@ -517,6 +518,11 @@ def validate_commands(config: Config) -> list[str]:
             problems.append(
                 f"hotkeys.{entry.id}: '{entry.command}' works on selected files, and a keyboard "
                 "shortcut has none"
+            )
+        if entry.when is not None and entry.when.computer and cls.accepts.min > 0:
+            problems.append(
+                f"entry '{entry.id}': '{entry.command}' works on selected files, and This PC "
+                "(computer) has none"
             )
         specs = {s.name: s for s in schema(cls.Options)}
         asked = {a.replace("-", "_") for a in entry.ask}

@@ -9,8 +9,9 @@ happen; if the change fails half-way it is rolled back from the capture.
 
 A backup records only the keys the change is about. Restoring refuses anything
 outside the short list of places MenuForge is allowed to write (its own menu
-keys, the ``LegacyDisable`` switch of a verb and its marker, the per-user ``Blocked`` list), so
-an edited or damaged backup file cannot be used to delete other registry keys.
+keys, the ``LegacyDisable`` switch of a verb and its marker, the per-user ``Blocked`` list, and
+what shell/explorer.py sets), so an edited or damaged backup file cannot be used to delete
+other registry keys.
 """
 
 import contextlib
@@ -292,7 +293,7 @@ def find(name: str | None) -> Path:
 
 def _check_allowed(snapshot: Snapshot) -> None:
     """Refuse to restore anything outside the places MenuForge may write."""
-    from menuforge.shell import apps, menu
+    from menuforge.shell import apps, explorer, menu
 
     for key in (*snapshot.trees, *(ref.key for ref in snapshot.values)):
         if not key.startswith("HKCU\\"):
@@ -308,7 +309,7 @@ def _check_allowed(snapshot: Snapshot) -> None:
         names = (apps.SWITCH.lower(), apps.MARKER.lower())
         switch = root.lower() in verb_roots and bool(verb) and ref.name.lower() in names
         blocked = ref.key.lower() == apps.BLOCKED.lower() and ref.name.startswith("{")
-        if not (switch or blocked):
+        if not (switch or blocked or explorer.may_restore(ref.key, ref.name)):
             raise CommandError(
                 f"backup names a value MenuForge does not manage: {ref.key} [{ref.name}]"
             )

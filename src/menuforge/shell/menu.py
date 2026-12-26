@@ -30,7 +30,9 @@ TARGETS: dict[str, str] = {
     "dirs": r"HKCU\Software\Classes\Directory\shell",
     "background": r"HKCU\Software\Classes\Directory\Background\shell",
     "drives": r"HKCU\Software\Classes\Drive\shell",
+    "computer": r"HKCU\Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell",
 }
+_NO_FILES = ("background", "computer")  # nothing is selected there
 _SEPARATOR_BEFORE = 0x20
 
 
@@ -123,7 +125,7 @@ def _emit(
                 continue
             values["MUIVerb"] = entry.title
             values["SubCommands"] = ""
-            if target != "background":
+            if target not in _NO_FILES:
                 values["MultiSelectModel"] = "Player"
         else:
             if not _visible(entry, target):
@@ -134,11 +136,14 @@ def _emit(
                 values["Extended"] = ""
             if target == "files" and when.extensions:
                 values["AppliesTo"] = _applies_to(when.extensions)
-            if target != "background":
+            if target not in _NO_FILES:
                 values["MultiSelectModel"] = "Single" if when.max == 1 else "Player"
             placeholder = "%V" if target == "background" else "%1"
             argv = [*launcher, "--entry", entry.id, "--target", target]
-            children.append(Key(f"{key}\\command", {"": f'{_fixed(argv)} "{placeholder}"'}))
+            line = _fixed(argv)
+            if target != "computer":  # This PC is no folder, so there is no path to pass
+                line += f' "{placeholder}"'
+            children.append(Key(f"{key}\\command", {"": line}))
         if entry.icon:
             values["Icon"] = entry.icon
         if separator and index:
@@ -161,7 +166,7 @@ def build_plan(config: Config, launcher: list[str] | None = None) -> list[Key]:
         if not _emit(entries, f"{top}\\shell", target, launcher, children):
             return
         values: dict[str, Value] = {"MUIVerb": title, "SubCommands": ""}
-        if target != "background":
+        if target not in _NO_FILES:
             # Without it Explorer assumes "Document" and hides the whole menu
             # when more than 15 items are selected.
             values["MultiSelectModel"] = "Player"
@@ -171,7 +176,9 @@ def build_plan(config: Config, launcher: list[str] | None = None) -> list[Key]:
         plan.extend(children)
 
     for target, root in TARGETS.items():
-        if config.settings.submenu:
+        # Opening This PC can start a command that sits directly in its menu: a bug of
+        # Explorer in Windows 10. So there it is always a submenu.
+        if config.settings.submenu or target == "computer":
             cascade(config.menu, f"{root}\\{OWNER}", config.settings.menu_title, target)
         else:
             _emit(config.menu, root, target, launcher, plan, name_prefix=f"{OWNER}.")

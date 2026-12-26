@@ -74,6 +74,21 @@ On Windows 11 every step below starts with *Show more options* (or Shift+F10).
 - [ ] **13.** Again, answer **Yes**: an elevated Command Prompt opens in the `files` folder.
       Close it. Without Shift, **Terminal here** opens a normal one in the same folder.
 
+## Windows jobs
+
+- [ ] **13a.** Right-click empty space, **MenuForge Quick** > Windows tools > **Task Manager** and
+      **Services** open. Windows > **Show or hide file name extensions** changes open folder
+      windows at once; choose it again to go back.
+- [ ] **13b.** **Select all** in the `files` folder: everything in it is selected.
+- [ ] **13c.** Windows > **Block keyboard**, confirm: typing does nothing. Ctrl+Alt+Del, then
+      Cancel: it works again. The same with the mouse.
+- [ ] **13d.** Right-click `source`, Access > **Block access**: the folder does not open. **Unblock
+      access**: it does. **Take ownership**: after the administrator prompt a window lists `keep.txt`.
+- [ ] **13e.** Right-click a USB drive, Drive > **Change drive icon...**, `shell32.dll,43`: the icon
+      changes (reopen the window). **Restore drive icon** brings the old one back.
+- [ ] **13f.** Save your work, close folder windows, then Windows > **Rebuild icon cache**: the
+      taskbar goes and comes back.
+
 ## Clean up
 
 - [ ] **14.** Press Enter in the first window: "Trial over". Right-click a file: MenuForge is gone

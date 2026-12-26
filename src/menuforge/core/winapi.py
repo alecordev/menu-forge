@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from ctypes import wintypes as wt
 from typing import Any
 
@@ -694,3 +695,381 @@ def notify_shell_changed(path: str | None = None) -> None:
         shell32.SHChangeNotify(0x08000000, 0, None, None)  # SHCNE_ASSOCCHANGED
     else:
         shell32.SHChangeNotify(0x00001000, 0x0005, path, None)  # SHCNE_UPDATEDIR, SHCNF_PATHW
+
+
+# ------------------------------------------------------- Windows and Explorer
+
+
+def shell_open(target: str, args: list[str], cwd: str | None = None) -> None:
+    """Open a program, document or URI the way a double-click does.
+
+    Unlike CreateProcess this can ask for administrator rights, which regedit, Task Manager
+    and the like need. ``target`` must be a full path or a URI: Windows would look for a bare
+    name in the current folder.
+    """
+    shell32 = _dll("shell32")
+    shell32.ShellExecuteW.argtypes = [
+        wt.HWND, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, ctypes.c_int,
+    ]  # fmt: skip
+    shell32.ShellExecuteW.restype = wt.HINSTANCE
+    line = subprocess.list2cmdline(args) or None
+    result = shell32.ShellExecuteW(None, "open", target, line, cwd, 1)
+    if (result or 0) <= 32:
+        raise OSError(f"could not open {target}")
+
+
+def lock_workstation() -> None:
+    if not _dll("user32").LockWorkStation():
+        raise _last_error("lock")
+
+
+def disconnect_session() -> None:
+    """Back to the sign-in screen with everything left running."""
+    wtsapi32 = _dll("wtsapi32")
+    wtsapi32.WTSDisconnectSession.argtypes = [wt.HANDLE, wt.DWORD, wt.BOOL]
+    if not wtsapi32.WTSDisconnectSession(None, 0xFFFFFFFF, False):  # WTS_CURRENT_SESSION
+        raise _last_error("switch user")
+
+
+def suspend() -> None:
+    powrprof = _dll("powrprof")
+    powrprof.SetSuspendState.argtypes = [ctypes.c_ubyte, ctypes.c_ubyte, ctypes.c_ubyte]
+    powrprof.SetSuspendState.restype = ctypes.c_ubyte
+    if not powrprof.SetSuspendState(0, 0, 0):
+        raise _last_error("sleep")
+
+
+def taskbar_exists() -> bool:
+    """Whether Explorer is running as the desktop."""
+    user32 = _dll("user32")
+    user32.FindWindowW.argtypes = [wt.LPCWSTR, wt.LPCWSTR]
+    user32.FindWindowW.restype = wt.HWND
+    return bool(user32.FindWindowW("Shell_TrayWnd", None))
+
+
+def quit_explorer() -> None:
+    """Ask the desktop to end, like Ctrl+Shift+right-click on the taskbar > Exit Explorer."""
+    user32 = _dll("user32")
+    user32.FindWindowW.argtypes = [wt.LPCWSTR, wt.LPCWSTR]
+    user32.FindWindowW.restype = wt.HWND
+    user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    if taskbar := user32.FindWindowW("Shell_TrayWnd", None):
+        user32.PostMessageW(taskbar, 0x5B4, 0, 0)
+
+
+def session_id() -> int:
+    kernel32 = _dll("kernel32")
+    session = wt.DWORD()
+    if not kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)):
+        raise _last_error("session")
+    return session.value
+
+
+def refresh_explorer() -> None:
+    """Make open Explorer windows and the desktop read their view settings again."""
+    user32 = _dll("user32")
+    user32.FindWindowExW.argtypes = [wt.HWND, wt.HWND, wt.LPCWSTR, wt.LPCWSTR]
+    user32.FindWindowExW.restype = wt.HWND
+    user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    for name in ("Progman", "CabinetWClass"):
+        window = None
+        while window := user32.FindWindowExW(None, window, name, None):
+            user32.PostMessageW(window, 0x111, 41504, 0)  # WM_COMMAND, View > Refresh
+    notify_shell_changed()
+
+
+def empty_recycle_bin() -> None:
+    shell32 = _dll("shell32")
+    shell32.SHEmptyRecycleBinW.argtypes = [wt.HWND, wt.LPCWSTR, wt.DWORD]
+    shell32.SHEmptyRecycleBinW.restype = ctypes.c_long
+    result = shell32.SHEmptyRecycleBinW(None, None, 0x7)  # no question, progress or sound
+    if result < 0:
+        raise OSError(result, f"could not empty the Recycle Bin (0x{result & 0xFFFFFFFF:08x})")
+
+
+class _SHQUERYRBINFO(ctypes.Structure):
+    if ctypes.sizeof(ctypes.c_void_p) == 4:
+        _pack_ = 1
+    _fields_ = (("cbSize", wt.DWORD), ("i64Size", ctypes.c_int64), ("i64NumItems", ctypes.c_int64))
+
+
+def recycle_bin_content() -> tuple[int, int]:
+    """(items, bytes) in the Recycle Bins of all drives."""
+    shell32 = _dll("shell32")
+    shell32.SHQueryRecycleBinW.argtypes = [wt.LPCWSTR, ctypes.POINTER(_SHQUERYRBINFO)]
+    shell32.SHQueryRecycleBinW.restype = ctypes.c_long
+    info = _SHQUERYRBINFO(ctypes.sizeof(_SHQUERYRBINFO))
+    result = shell32.SHQueryRecycleBinW(None, ctypes.byref(info))
+    if result < 0:
+        raise OSError(result, "could not read the Recycle Bin")
+    return info.i64NumItems, info.i64Size
+
+
+def is_in_use(path: str) -> bool:
+    """Whether a file cannot be deleted now: a program has it open, or it is not ours."""
+    kernel32 = _dll("kernel32")
+    kernel32.CreateFileW.argtypes = [
+        wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p, wt.DWORD, wt.DWORD, wt.HANDLE,
+    ]  # fmt: skip
+    kernel32.CreateFileW.restype = wt.HANDLE
+    # DELETE access, sharing nothing: refused while anybody has the file open.
+    # OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT (a link itself, not its target)
+    handle = kernel32.CreateFileW(path, 0x10000, 0, None, 3, 0x00200000, None)
+    if handle in (None, wt.HANDLE(-1).value):
+        return True
+    close_handle(handle)
+    return False
+
+
+def trim_memory() -> int:
+    """Ask Windows to take unused memory from every process we may touch. Returns how many."""
+    kernel32 = _dll("kernel32")
+    kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+    kernel32.OpenProcess.restype = wt.HANDLE
+    kernel32.K32EmptyWorkingSet.argtypes = [wt.HANDLE]
+    ids = (wt.DWORD * 65536)()
+    used = wt.DWORD()
+    if not kernel32.K32EnumProcesses(ids, ctypes.sizeof(ids), ctypes.byref(used)):
+        raise _last_error("processes")
+    done = 0
+    for pid in ids[: used.value // ctypes.sizeof(wt.DWORD)]:
+        # PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA
+        if handle := kernel32.OpenProcess(0x500, False, pid):
+            done += bool(kernel32.K32EmptyWorkingSet(handle))
+            close_handle(handle)
+    return done
+
+
+class _KEYBDINPUT(ctypes.Structure):
+    _fields_ = (
+        ("wVk", wt.WORD),
+        ("wScan", wt.WORD),
+        ("dwFlags", wt.DWORD),
+        ("time", wt.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    )
+
+
+class _INPUT(ctypes.Structure):
+    # The real structure is a union whose largest member is MOUSEINPUT, 8 bytes longer.
+    _fields_ = (("type", wt.DWORD), ("ki", _KEYBDINPUT), ("padding", ctypes.c_ubyte * 8))
+
+
+def select_all_in_explorer() -> None:
+    """Press Ctrl+A in the Explorer window or desktop that is in front."""
+    user32 = _dll("user32")
+    user32.GetForegroundWindow.restype = wt.HWND
+    user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+    user32.SendInput.argtypes = [wt.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
+    name = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(user32.GetForegroundWindow(), name, len(name))
+    if name.value not in ("CabinetWClass", "Progman", "WorkerW"):
+        # In another program Ctrl+A could be followed by typing over everything.
+        raise OSError("no Explorer window is in front")
+    control, a, up = 0x11, 0x41, 0x2
+    keys = [(control, 0), (a, 0), (a, up), (control, up)]
+    events = (_INPUT * len(keys))(*(_INPUT(1, _KEYBDINPUT(k, 0, flags)) for k, flags in keys))
+    if user32.SendInput(len(events), events, ctypes.sizeof(_INPUT)) != len(events):
+        raise _last_error("select all")
+
+
+def _secure_desktop() -> bool:
+    """Ctrl+Alt+Del, the lock screen or a UAC prompt is showing."""
+    user32 = _dll("user32")
+    user32.OpenInputDesktop.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+    user32.OpenInputDesktop.restype = wt.HANDLE
+    user32.CloseDesktop.argtypes = [wt.HANDLE]
+    desktop = user32.OpenInputDesktop(0, False, 0x0001)  # DESKTOP_READOBJECTS
+    if desktop:
+        user32.CloseDesktop(desktop)
+    return not desktop
+
+
+def block_input(seconds: float, *, mouse: bool, stop: Callable[[], bool]) -> None:
+    """Swallow every key (and mouse event) until the time is up, ``stop`` or Ctrl+Alt+Del.
+
+    Needs no administrator rights. Windows itself guarantees the way out: Ctrl+Alt+Del cannot
+    be blocked, and the hooks vanish with this process.
+    """
+    user32, kernel32 = _dll("user32"), _dll("kernel32")
+    callback = ctypes.WINFUNCTYPE(wt.LPARAM, ctypes.c_int, wt.WPARAM, wt.LPARAM)  # type: ignore[attr-defined,unused-ignore]
+    user32.SetWindowsHookExW.argtypes = [ctypes.c_int, callback, wt.HINSTANCE, wt.DWORD]
+    user32.SetWindowsHookExW.restype = wt.HANDLE
+    user32.UnhookWindowsHookEx.argtypes = [wt.HANDLE]
+    user32.CallNextHookEx.argtypes = [wt.HANDLE, ctypes.c_int, wt.WPARAM, wt.LPARAM]
+    user32.CallNextHookEx.restype = wt.LPARAM
+    user32.PeekMessageW.argtypes = [ctypes.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT, wt.UINT]
+    kernel32.GetModuleHandleW.argtypes = [wt.LPCWSTR]
+    kernel32.GetModuleHandleW.restype = wt.HMODULE
+
+    def swallow(code: int, message: int, data: int) -> int:
+        # Releases pass, or a key held down at the start would stay down for good.
+        # WM_KEYUP, WM_SYSKEYUP, WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP
+        if code < 0 or message in (0x101, 0x105, 0x202, 0x205, 0x208):
+            return int(user32.CallNextHookEx(None, code, message, data))
+        return 1
+
+    hook = callback(swallow)  # must stay referenced while it is installed
+    module = kernel32.GetModuleHandleW(None)
+    handles = []
+    try:
+        for kind in (13, 14) if mouse else (13,):  # WH_KEYBOARD_LL, WH_MOUSE_LL
+            handle = user32.SetWindowsHookExW(kind, hook, module, 0)
+            if not handle:
+                raise _last_error("block input")
+            handles.append(handle)
+        end = time.monotonic() + seconds
+        message = wt.MSG()
+        while time.monotonic() < end and not stop() and not _secure_desktop():
+            # Hooks are called while this thread waits for messages.
+            user32.MsgWaitForMultipleObjects(0, None, False, 100, 0x04FF)  # QS_ALLINPUT
+            while user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):
+                pass
+    finally:
+        for handle in handles:
+            user32.UnhookWindowsHookEx(handle)
+
+
+# -------------------------------------------------------------- ownership
+
+
+class _LUID_AND_ATTRIBUTES(ctypes.Structure):
+    _fields_ = (("Low", wt.DWORD), ("High", wt.LONG), ("Attributes", wt.DWORD))
+
+
+class _TOKEN_PRIVILEGES(ctypes.Structure):
+    _fields_ = (("Count", wt.DWORD), ("Privilege", _LUID_AND_ATTRIBUTES))
+
+
+class _TRUSTEE(ctypes.Structure):
+    _fields_ = (
+        ("pMultipleTrustee", ctypes.c_void_p),
+        ("MultipleTrusteeOperation", ctypes.c_int),
+        ("TrusteeForm", ctypes.c_int),
+        ("TrusteeType", ctypes.c_int),
+        ("ptstrName", ctypes.c_void_p),
+    )
+
+
+class _EXPLICIT_ACCESS(ctypes.Structure):
+    _fields_ = (
+        ("grfAccessPermissions", wt.DWORD),
+        ("grfAccessMode", ctypes.c_int),
+        ("grfInheritance", wt.DWORD),
+        ("Trustee", _TRUSTEE),
+    )
+
+
+def _open_token(access: int) -> int:
+    kernel32, advapi32 = _dll("kernel32"), _dll("advapi32")
+    kernel32.GetCurrentProcess.restype = wt.HANDLE
+    advapi32.OpenProcessToken.argtypes = [wt.HANDLE, wt.DWORD, ctypes.POINTER(wt.HANDLE)]
+    token = wt.HANDLE()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), access, ctypes.byref(token)):
+        raise _last_error("token")
+    return int(token.value or 0)
+
+
+def _enable_privilege(name: str) -> None:
+    advapi32 = _dll("advapi32")
+    advapi32.LookupPrivilegeValueW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ctypes.c_void_p]
+    advapi32.AdjustTokenPrivileges.argtypes = [
+        wt.HANDLE, wt.BOOL, ctypes.POINTER(_TOKEN_PRIVILEGES), wt.DWORD,
+        ctypes.c_void_p, ctypes.c_void_p,
+    ]  # fmt: skip
+    wanted = _TOKEN_PRIVILEGES(1, _LUID_AND_ATTRIBUTES(0, 0, 2))  # SE_PRIVILEGE_ENABLED
+    if not advapi32.LookupPrivilegeValueW(None, name, ctypes.byref(wanted.Privilege)):
+        raise _last_error(name)
+    token = _open_token(0x28)  # TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
+    try:
+        done = advapi32.AdjustTokenPrivileges(token, False, ctypes.byref(wanted), 0, None, None)
+        if not done or ctypes.get_last_error():  # type: ignore[attr-defined,unused-ignore]
+            raise _last_error("administrator rights are needed")
+    finally:
+        close_handle(token)
+
+
+def user_sid() -> str:
+    """The SID of the account this process runs as, as text."""
+    advapi32, kernel32 = _dll("advapi32"), _dll("kernel32")
+    advapi32.GetTokenInformation.argtypes = [
+        wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD, ctypes.POINTER(wt.DWORD),
+    ]  # fmt: skip
+    advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    token = _open_token(0x8)  # TOKEN_QUERY
+    try:
+        size = wt.DWORD()
+        buffer = (ctypes.c_void_p * 64)()  # TOKEN_USER starts with a pointer to the SID
+        if not advapi32.GetTokenInformation(
+            token, 1, buffer, ctypes.sizeof(buffer), ctypes.byref(size)
+        ):
+            raise _last_error("account")
+        text = ctypes.c_void_p()
+        if not advapi32.ConvertSidToStringSidW(buffer[0], ctypes.byref(text)):
+            raise _last_error("account")
+        try:
+            return ctypes.wstring_at(text.value or 0)
+        finally:
+            kernel32.LocalFree(text)
+    finally:
+        close_handle(token)
+
+
+def take_ownership(path: str, sid: str) -> None:
+    """Make the account ``sid`` the owner of one item, with full access to it.
+
+    Needs administrator rights. Does not follow the item's contents.
+    """
+    advapi32, kernel32 = _dll("advapi32"), _dll("kernel32")
+    pointer = ctypes.POINTER(ctypes.c_void_p)
+    advapi32.ConvertStringSidToSidW.argtypes = [wt.LPCWSTR, pointer]
+    advapi32.GetNamedSecurityInfoW.argtypes = [
+        wt.LPCWSTR, ctypes.c_int, wt.DWORD, pointer, pointer, pointer, pointer, pointer,
+    ]  # fmt: skip
+    advapi32.GetNamedSecurityInfoW.restype = wt.DWORD
+    advapi32.SetNamedSecurityInfoW.argtypes = [
+        wt.LPCWSTR, ctypes.c_int, wt.DWORD,
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+    ]  # fmt: skip
+    advapi32.SetNamedSecurityInfoW.restype = wt.DWORD
+    advapi32.SetEntriesInAclW.argtypes = [
+        wt.ULONG, ctypes.POINTER(_EXPLICIT_ACCESS), ctypes.c_void_p, pointer,
+    ]  # fmt: skip
+    advapi32.SetEntriesInAclW.restype = wt.DWORD
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    for privilege in ("SeTakeOwnershipPrivilege", "SeRestorePrivilege"):
+        _enable_privilege(privilege)
+
+    def check(code: int) -> None:
+        if code:
+            raise OSError(code, ctypes.FormatError(code).strip())  # type: ignore[attr-defined,unused-ignore]
+
+    file_object, owner_info, dacl_info = 1, 0x1, 0x4
+    user, admins = ctypes.c_void_p(), ctypes.c_void_p()
+    dacl, new, descriptor = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    try:
+        for text, target in ((sid, user), ("S-1-5-32-544", admins)):
+            if not advapi32.ConvertStringSidToSidW(text, ctypes.byref(target)):
+                raise _last_error(text)
+        # First the Administrators group, which we are in: the administrator who answered the
+        # prompt can be another account than ``sid``, and only an owner may change the rules.
+        check(
+            advapi32.SetNamedSecurityInfoW(path, file_object, owner_info, admins, None, None, None)
+        )
+        check(
+            advapi32.GetNamedSecurityInfoW(
+                path, file_object, dacl_info, None, None,
+                ctypes.byref(dacl), None, ctypes.byref(descriptor),
+            )
+        )  # fmt: skip
+        inherit = 0x3 if os.path.isdir(path) else 0  # to the files and folders in it
+        trustee = _TRUSTEE(None, 0, 0, 0, user.value)  # TRUSTEE_IS_SID
+        grant = _EXPLICIT_ACCESS(0x1F01FF, 1, inherit, trustee)  # FILE_ALL_ACCESS, GRANT_ACCESS
+        check(advapi32.SetEntriesInAclW(1, ctypes.byref(grant), dacl, ctypes.byref(new)))
+        check(advapi32.SetNamedSecurityInfoW(path, file_object, dacl_info, None, None, new, None))
+        check(advapi32.SetNamedSecurityInfoW(path, file_object, owner_info, user, None, None, None))
+    finally:
+        for memory in (user, admins, new, descriptor):
+            if memory:
+                kernel32.LocalFree(memory)

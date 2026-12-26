@@ -17,8 +17,9 @@
 #   preview  true/false: force or skip the dry-run preview dialog
 #   enabled  false hides the entry without deleting it
 #            (or leave this file alone: `menuforge config list|disable|enable <ref>`)
-#   when     { files, dirs, background, drives, extensions, min, max, shift }
-#            (default: derived from what the command accepts)
+#   when     { files, dirs, background, drives, computer, extensions, min, max, shift }
+#            (default: derived from what the command accepts). computer = This PC, only for
+#            entries that need no file, such as those of [[quick]]
 
 [settings]
 menu_title = "MenuForge"
@@ -360,11 +361,90 @@ id = "terminal"
 command = "terminal"
 
 [[menu]]
+id = "powershell"
+title = "PowerShell here"
+command = "terminal"
+options = { shell = "powershell" }
+
+[[menu]]
 id = "terminal-admin"
 title = "Terminal here (administrator)"
 command = "terminal"
 options = { admin = true }
 when = { files = false, dirs = true, background = true, max = 1, shift = true }
+
+# ------------------------------------------------------- access and drives
+
+[[menu]]
+id = "notepad"
+title = "Open in Notepad"
+command = "exec"
+options = { program = "{env:SystemRoot}\\System32\\notepad.exe", args = ["{path}"], mode = "each", wait = false }
+when = { files = true, dirs = false, max = 1 }
+
+[[menu]]
+id = "access"
+title = "Access"
+
+  [[menu.items]]
+  id = "take-ownership"
+  command = "take-ownership"
+
+  [[menu.items]]
+  id = "block-access"
+  command = "block-access"
+
+  [[menu.items]]
+  id = "unblock-access"
+  title = "Unblock access"
+  command = "block-access"
+  options = { unblock = true }
+
+  [[menu.items]]
+  id = "firewall-block"
+  command = "firewall-block"
+
+  [[menu.items]]
+  id = "firewall-unblock"
+  title = "Unblock in firewall"
+  command = "firewall-block"
+  options = { unblock = true }
+
+[[menu]]
+id = "drive"
+title = "Drive"
+
+  [[menu.items]]
+  id = "drive-terminal"
+  command = "terminal"
+  when = { files = false, dirs = false, drives = true, max = 1 }
+
+  [[menu.items]]
+  id = "drive-cleanup"
+  title = "Disk Cleanup"
+  command = "exec"
+  options = { program = "{env:SystemRoot}\\System32\\cleanmgr.exe", args = ["/d", "{drive}"] }
+  when = { files = false, dirs = false, drives = true, max = 1 }
+
+  [[menu.items]]
+  id = "drive-defrag"
+  title = "Optimize (administrator)"
+  command = "exec"
+  options = { program = "{env:SystemRoot}\\System32\\defrag.exe", args = ["{drive}", "/O", "/U", "/V"], keep_open = true, admin = true }
+  when = { files = false, dirs = false, drives = true, max = 1 }
+
+  [[menu.items]]
+  id = "drive-icon"
+  title = "Change drive icon..."
+  command = "change-icon"
+  when = { files = false, dirs = false, drives = true, max = 1 }
+
+  [[menu.items]]
+  id = "drive-icon-reset"
+  title = "Restore drive icon"
+  command = "change-icon"
+  options = { icon = "", reset = true }
+  when = { files = false, dirs = false, drives = true, max = 1 }
 
 # ------------------------------------------------------------------ delete
 
@@ -476,6 +556,229 @@ title = "Convert copied text"
   title = "SHA-256 of the text"
   command = "clip-convert"
   options = { to = "sha256" }
+
+[[quick]]
+separator = true
+
+# Jobs for Windows itself. To have a submenu on This PC as well, add to each of its entries:
+#   when = { files = false, dirs = false, background = true, computer = true }
+[[quick]]
+id = "windows"
+title = "Windows"
+
+  [[quick.items]]
+  id = "clean-temp"
+  command = "clean-temp"
+
+  [[quick.items]]
+  id = "restart-explorer"
+  command = "restart-explorer"
+
+  [[quick.items]]
+  id = "free-memory"
+  command = "free-memory"
+
+  [[quick.items]]
+  id = "block-keyboard"
+  command = "block-input"
+
+  [[quick.items]]
+  id = "block-keyboard-mouse"
+  title = "Block keyboard and mouse"
+  command = "block-input"
+  options = { mouse = true }
+
+  [[quick.items]]
+  id = "toggle-hidden"
+  title = "Show or hide hidden files"
+  command = "explorer-view"
+  options = { what = "hidden-files" }
+
+  [[quick.items]]
+  id = "toggle-extensions"
+  title = "Show or hide file name extensions"
+  command = "explorer-view"
+  options = { what = "extensions" }
+
+  [[quick.items]]
+  id = "rebuild-icons"
+  title = "Rebuild icon cache"
+  command = "restart-explorer"
+  options = { rebuild_icons = true }
+
+  [[quick.items]]
+  id = "fix-printing"
+  command = "fix-printing"
+
+  [[quick.items]]
+  id = "copy-ip"
+  command = "copy-ip"
+
+  [[quick.items]]
+  id = "copy-public-ip"
+  title = "Copy public IP address"
+  command = "copy-ip"
+  options = { public = true }
+
+  [[quick.items]]
+  id = "empty-recycle-bin"
+  command = "empty-recycle-bin"
+
+[[quick]]
+id = "windows-tools"
+title = "Windows tools"
+
+  [[quick.items]]
+  id = "tool-computer-management"
+  title = "Computer Management"
+  command = "windows-tool"
+  options = { tool = "computer-management" }
+
+  [[quick.items]]
+  id = "tool-task-manager"
+  title = "Task Manager"
+  command = "windows-tool"
+  options = { tool = "task-manager" }
+
+  [[quick.items]]
+  id = "tool-task-scheduler"
+  title = "Task Scheduler"
+  command = "windows-tool"
+  options = { tool = "task-scheduler" }
+
+  [[quick.items]]
+  id = "tool-command-prompt"
+  title = "Command Prompt"
+  command = "windows-tool"
+  options = { tool = "command-prompt" }
+
+  [[quick.items]]
+  id = "tool-registry-editor"
+  title = "Registry Editor"
+  command = "windows-tool"
+  options = { tool = "registry-editor" }
+
+  [[quick.items]]
+  id = "tool-run"
+  title = "Run..."
+  command = "windows-tool"
+  options = { tool = "run" }
+
+  [[quick.items]]
+  id = "tool-snipping-tool"
+  title = "Screen snip"
+  command = "windows-tool"
+  options = { tool = "snipping-tool" }
+
+  [[quick.items]]
+  id = "tool-sticky-notes"
+  title = "Sticky Notes"
+  command = "windows-tool"
+  options = { tool = "sticky-notes" }
+
+  [[quick.items]]
+  id = "tool-programs"
+  title = "Installed programs"
+  command = "windows-tool"
+  options = { tool = "programs" }
+
+  [[quick.items]]
+  id = "tool-all-settings"
+  title = "All settings in one list"
+  command = "windows-tool"
+  options = { tool = "all-settings" }
+
+  [[quick.items]]
+  id = "tool-system-configuration"
+  title = "System Configuration"
+  command = "windows-tool"
+  options = { tool = "system-configuration" }
+
+  [[quick.items]]
+  id = "tool-device-manager"
+  title = "Device Manager"
+  command = "windows-tool"
+  options = { tool = "device-manager" }
+
+  [[quick.items]]
+  id = "tool-services"
+  title = "Services"
+  command = "windows-tool"
+  options = { tool = "services" }
+
+  [[quick.items]]
+  id = "tool-network-connections"
+  title = "Network connections"
+  command = "windows-tool"
+  options = { tool = "network-connections" }
+
+  [[quick.items]]
+  id = "tool-control-panel"
+  title = "Control Panel"
+  command = "windows-tool"
+  options = { tool = "control-panel" }
+
+[[quick]]
+id = "power"
+title = "Power"
+
+  [[quick.items]]
+  id = "power-menu"
+  title = "Shut down dialog..."
+  command = "power"
+  options = { action = "menu" }
+
+  [[quick.items]]
+  id = "power-lock"
+  title = "Lock"
+  command = "power"
+  options = { action = "lock" }
+
+  [[quick.items]]
+  id = "power-switch-user"
+  title = "Switch user"
+  command = "power"
+  options = { action = "switch-user" }
+
+  [[quick.items]]
+  id = "power-sign-out"
+  title = "Sign out"
+  command = "power"
+  options = { action = "sign-out" }
+
+  [[quick.items]]
+  id = "power-sleep"
+  title = "Sleep"
+  command = "power"
+  options = { action = "sleep" }
+
+  [[quick.items]]
+  id = "power-hibernate"
+  title = "Hibernate"
+  command = "power"
+  options = { action = "hibernate" }
+
+  [[quick.items]]
+  id = "power-restart"
+  title = "Restart"
+  command = "power"
+  options = { action = "restart" }
+
+  [[quick.items]]
+  id = "power-shut-down"
+  title = "Shut down"
+  command = "power"
+  options = { action = "shut-down" }
+
+  [[quick.items]]
+  id = "power-force-shut-down"
+  title = "Shut down without saving"
+  command = "power"
+  options = { action = "force-shut-down" }
+
+[[quick]]
+id = "select-all"
+command = "select-all"
 
 [[quick]]
 separator = true

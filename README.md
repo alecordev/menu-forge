@@ -118,6 +118,23 @@ that needed `--yes` in a script, `130` cancelled (also when you answer a questio
 | | `regsvr` | Register/unregister a COM library |
 | | `exec` | Run any program on the selection (custom commands) |
 | | `mail` | New e-mail draft with the selection attached |
+| Access | `take-ownership` | Become the owner of items, with full access (asks for administrator rights) |
+| | `block-access` | Stop everybody, you included, from opening items; `--unblock` allows it again |
+| | `firewall-block` | Keep a program off the network with Windows Firewall; `--unblock` (administrator rights) |
+| Windows | `windows-tool` | Open Task Manager, Services, Device Manager and 12 more: `--tool` |
+| | `power` | Lock, switch user, sign out, sleep, hibernate, restart, shut down: `--action` |
+| | `restart-explorer` | Restart the desktop and taskbar; `--rebuild-icons` also clears the icon cache |
+| | `explorer-view` | Show or hide `--what hidden-files` or `extensions` in Explorer |
+| | `select-all` | Select everything in the Explorer window in front |
+| | `clean-temp` | Delete temporary files that are older than 24 hours (`--hours`) and not in use |
+| | `empty-recycle-bin` | Empty the Recycle Bin |
+| | `free-memory` | Ask Windows to take back memory that programs do not use now |
+| | `fix-printing` | Delete stuck print jobs and restart the print spooler (administrator rights) |
+| | `block-input` | Ignore the keyboard (`--mouse`: and mouse) for `--seconds`, or until Ctrl+Alt+Del |
+| | `copy-ip` | Copy the IP address of this PC; `--public` asks a web service for the public one |
+
+[docs/easy-context-menu.md](docs/easy-context-menu.md) shows which entry does the job of each one in
+Easy Context Menu.
 
 ### Safety behaviour worth knowing
 
@@ -144,6 +161,13 @@ that needed `--yes` in a script, `130` cancelled (also when you answer a questio
 - `csv-to-json` converts only unambiguous values: `007`, `1,5` and `TRUE` stay text, so
   codes with leading zeros survive. `json-to-csv` writes a UTF-8 signature so Excel reads
   accents (`--no-excel` to omit it). Both hold the file in memory (`--max-size`, 256 MB).
+- `clean-temp` deletes a folder in the temporary folder as a whole or not at all, and refuses to run
+  if the variable `TEMP` names something else. What is new or in use stays.
+- `take-ownership` and `block-access` refuse whole drives, Windows, your user folder and what
+  contains them, and do not follow links. `block-access --unblock` removes every rule that denies
+  *Everyone* access to the item, not only MenuForge's.
+- `copy-ip --public` is the only command that uses the internet: one request to
+  `checkip.amazonaws.com`, or the service in `--url`.
 - A folder selected together with items inside it is handled once.
 - Relative path options (`--to`, `--out`, `--manifest`, ...) are relative to the folder of
   the selection, which from the CLI is the current directory.
@@ -269,7 +293,8 @@ newest one installed). One entry can differ from the rest with `options = { shel
 
 Entry keys: `id`, `title`, `command`, `options` (presets), `ask` (options to always ask for),
 `icon`, `preview`, `enabled`, `when`, `separator`, `items`.
-`when` keys: `files`, `dirs`, `background` (empty area of a folder), `drives`, `extensions`,
+`when` keys: `files`, `dirs`, `background` (empty area of a folder), `drives`, `computer` (This PC,
+only for commands that need no file), `extensions`,
 `min`, `max`, `shift` (only while Shift is held). Without `when`, visibility follows what the
 command accepts.
 
@@ -376,10 +401,12 @@ MenuForge writes to exactly these places, all per-user, none needing administrat
 
 | What | Where | Written by |
 |---|---|---|
-| Its own menu | `HKCU\Software\Classes\{*, Directory, Directory\Background, Drive}\shell\MenuForge`, `MenuForge.Quick` next to it (and `MenuForge.*` with `submenu = false`) | `shell install` / `uninstall` |
+| Its own menu | `HKCU\Software\Classes\{*, Directory, Directory\Background, Drive}\shell\MenuForge` (and `CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}` for This PC, if you use it), `MenuForge.Quick` next to it (and `MenuForge.*` with `submenu = false`) | `shell install` / `uninstall` |
 | Off-switch of another program's menu verb | `LegacyDisable`, and the marker `DisabledByMenuForge`, in `HKCU\Software\Classes\<class>\shell\<verb>` | `apps disable` / `enable` |
 | Off-switch of another program's shell extension | one value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked` | `apps disable` / `enable` |
 | Send To shortcuts | `%APPDATA%\Microsoft\Windows\SendTo\<name>.lnk` | `sendto sync` |
+| Icon of a drive | the default value and the marker `SetByMenuForge` in `HKCU\Software\Classes\Applications\Explorer.exe\Drives\<letter>\DefaultIcon` | `change-icon` on a drive |
+| What Explorer shows | `Hidden` or `HideFileExt` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` | `explorer-view` |
 | Keyboard shortcuts | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\MenuForge Quick\<name>.lnk` | `hotkeys sync` / `remove` |
 | Its own files | config and state folders (see *Where things live*) | |
 
@@ -395,8 +422,9 @@ Every one of those changes is backed up first, and can be rolled back:
   touching the registry, reads it back afterwards, and puts the previous menu back if
   anything fails half-way. Installing a menu that is already in place changes nothing.
 - **`menuforge uninstall`** takes back everything in this table except its own files: the menu,
-  its Send To and keyboard shortcuts, and the off-switches it set. Switches set by you or
-  another tool stay. `--dry-run` lists what it would remove, and it works even if the config is
+  its Send To and keyboard shortcuts, the off-switches and drive icons it set. Switches set by you
+  or another tool stay, and so does what `explorer-view` chose: that is the same setting as in
+  Explorer's own View menu. `--dry-run` lists what it would remove, and it works even if the config is
   broken.
 - **`menuforge shell restore`** puts back the state before the most recent change
   (`shell restore <name>` for an older one; `shell backups` lists them). A restore is
@@ -446,9 +474,14 @@ mirror` deletions without `--recycle`, and `find-replace` without `--backup`. Co
 delete in bulk ask first (`--yes` skips the question), and mirroring from an empty source is
 refused.
 
-Two commands change the whole PC, on your explicit request and with administrator rights, and
-are not covered by `uninstall` or `shell restore`: `regsvr` (reverse it with `--unregister`) and
-`delete-locked --on-reboot` (MenuForge cannot cancel a scheduled deletion).
+Emptying the Recycle Bin, `clean-temp` and the print jobs deleted by `fix-printing` cannot be
+undone either.
+
+These commands change more than your own settings, on your explicit request, and are not covered by
+`uninstall` or `shell restore`: `regsvr` (reverse it with `--unregister`), `delete-locked
+--on-reboot` (MenuForge cannot cancel a scheduled deletion), `firewall-block` and `block-access`
+(reverse them with `--unblock`) and `take-ownership` (the previous owner is not recorded). All but
+`block-access` ask for administrator rights.
 
 ## Checking that all is well
 
@@ -534,6 +567,11 @@ Plugins are ordinary Python code running with your privileges: only load ones yo
 - Windows 11: classic context menu only (see above).
 - Explorer starts one process per selected item for registry-based entries; MenuForge merges
   them into one run after a short settle time (`debounce_ms`).
+- `free-memory` rarely makes a PC faster: programs read back what they need. Without administrator
+  rights it covers your own programs only.
+- `take-ownership`, `firewall-block` and `fix-printing` show their result in an administrator
+  window, not in MenuForge's own.
+- `select-all` works only while an Explorer window or the desktop is in front.
 - `shred` cannot guarantee erasure on SSDs or copy-on-write file systems.
 - `mail` opens an `.eml` draft; web-mail users have to import the file.
 - `undo` keeps items whose drive is missing (unplugged, offline) for a later `undo`.

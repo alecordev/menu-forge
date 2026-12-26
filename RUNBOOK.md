@@ -129,6 +129,21 @@ The second menu, **MenuForge Quick** (UUID, secrets, password, timestamp), comes
 `[[quick]]` blocks. Keyboard shortcuts are the `[hotkeys]` lines: `menuforge hotkeys sync` sets them
 up and `menuforge hotkeys remove` removes them.
 
+**Jobs for Windows itself** are in **MenuForge Quick**: the submenus *Windows*, *Windows tools* and
+*Power*. In a terminal, for example:
+
+```powershell
+menuforge windows-tool --tool services
+menuforge clean-temp --dry-run
+menuforge explorer-view --what extensions --set show
+menuforge block-access secret.txt               # and back: --unblock
+menuforge shell restore                         # takes back the last explorer-view or drive icon
+```
+
+If you have a settings file from an earlier version, these are not in it yet:
+[docs/easy-context-menu.md](docs/easy-context-menu.md) says which blocks to copy, and how to have them
+on This PC.
+
 All of this, and adding entries of your own, can also be done in a window: `menuforge settings`, or
 **MenuForge Quick > Settings...**. *Undo last save...* in it goes back completely;
 `menuforge config restore` restores only the files.

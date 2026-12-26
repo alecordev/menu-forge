@@ -30,7 +30,7 @@ class TestConfig:
         used = {e.command for e in config.entries()}
         from menuforge.commands import BUILTINS
 
-        assert set(BUILTINS) - used == {"exec"}, "every built-in except exec should be in the menu"
+        assert set(BUILTINS) == used, "every built-in should be in the menu"
 
     def test_user_file_and_explicit_path(self, tmp_path: Path) -> None:
         path = tmp_path / "custom.toml"

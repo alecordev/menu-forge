@@ -3,6 +3,16 @@
 Versions follow [semantic versioning](https://semver.org/). Before 1.0, options and file formats
 may still change between minor versions; a change that needs action from you is marked **Action**.
 
+## Unreleased
+
+- Jobs for Windows in MenuForge Quick: open its tools, power, restart Explorer, rebuild the icon
+  cache, show hidden files and extensions, clean the temporary folder, empty the Recycle Bin, free
+  memory, clear print jobs, block the keyboard, copy the IP address, select all.
+- Access: take ownership, block access and block a program in the firewall, with the way back.
+- A menu on drives (terminal, cleanup, optimize, icon), and optionally on This PC (`computer`).
+- **Action:** a settings file you already have does not get the new entries by itself; see
+  [docs/easy-context-menu.md](docs/easy-context-menu.md).
+
 ## 0.1.0 (2026-12-22)
 
 First public version.

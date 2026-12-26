@@ -15,7 +15,9 @@ from menuforge.core.registry import Registry, registry
 from tests.conftest import Runner
 
 ROOT = Path(__file__).parents[1]
-DOCS = sorted([*ROOT.glob("*.md"), *(ROOT / "packaging").rglob("*.md")])
+DOCS = sorted(
+    [*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md"), *(ROOT / "packaging").rglob("*.md")]
+)
 DOCS = [path for path in DOCS if not {"dist", "build"} & set(path.relative_to(ROOT).parts)]
 README = (ROOT / "README.md").read_text("utf-8")
 every_doc = pytest.mark.parametrize("path", DOCS, ids=lambda p: str(p.relative_to(ROOT)))

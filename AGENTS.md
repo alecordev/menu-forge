@@ -90,6 +90,7 @@ src/menuforge/
     custom.py            making and changing entries for that window, on a draft of the file
     forget.py            the waiting process that clears a copied secret
     doctor.py            `doctor`: read-only checks, each with its fix
+    explorer.py          Explorer's own settings: hidden files, extensions, drive icons
     removal.py           `uninstall`: finds and removes everything above, without the config
   ui/
     prompt.py            Prompter protocol, ConsolePrompter, NullPrompter
@@ -209,7 +210,8 @@ violates one is a bug even if tests pass.
 2. Register it in `BUILTINS` in `commands/__init__.py` (`"name": "module:Class"`).
 3. Add it to `config/default.toml` if it belongs in the default menu: `[[menu]]` for work on
    files, `[[quick]]` for small actions that need no selection (the test suite
-   checks every built-in except `exec` is reachable from the default menu).
+   checks every built-in is reachable from the default menu, and that no submenu has more than
+   16 entries).
 4. Tests, at minimum: the happy path on a real temp tree; a dry run that asserts the tree
    is byte-for-byte unchanged and the report says `planned`; each conflict policy; invalid
    options; a failing item that does not stop the others.
@@ -245,6 +247,10 @@ moving and overwriting files; treat that accordingly.
   wildcard deletes to tidy up; let pytest and `tempfile` clean their own directories.
 - **Every test runs with `MENUFORGE_HOME` pointed at a temp dir** (autouse fixture in
   `conftest.py`). Do not bypass it; set it yourself in any ad-hoc script.
+- **Tests never lock, restart or change the PC:** `conftest.py` makes every such call in `winapi`
+  and every program start of `commands/system.py` and `commands/access.py` fail; a test replaces
+  the one it is about. Add new ones to that list. Test a check that refuses folders with
+  stand-ins, never with the real ones.
 - **Never launch real programs from tests** except the Python interpreter itself
   (`sys.executable`). No terminals, `regsvr32`, mail clients, elevation prompts.
 - **Do not weaken a safety check to make a test pass** (confirmation, conflict policy,

@@ -371,13 +371,13 @@ def main(argv: list[str] | None = None) -> int:
                     return _DEFAULT_DEBOUNCE
                 return max(loaded[0].settings.debounce_ms, 0) / 1000
 
-            if args.target in ("sendto", "background", "hotkey"):
+            if args.target in ("sendto", "background", "hotkey", "computer"):
                 # One process with everything in it: no other files are coming, so do not wait.
                 settle_time()
                 selection: list[str] | None = received
             else:
                 selection = collect(args.entry, received, settle_time)
-            if not selection and args.target != "hotkey":  # a key press selects nothing
+            if not selection and args.target not in ("hotkey", "computer"):  # these select nothing
                 return 0
             if failure:
                 raise failure[0]

@@ -1,11 +1,13 @@
 """Shared fixtures. Every test runs with MenuForge's config/state in a temp folder."""
 
 import os
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from menuforge.commands import access, system
 from menuforge.config.model import Settings
 from menuforge.core import lock, recycling, winapi
 from menuforge.core.clipboard import MemoryClipboard
@@ -13,9 +15,21 @@ from menuforge.core.context import Context, make_journal
 from menuforge.core.options import build
 from menuforge.core.registry import registry
 from menuforge.core.util import unique_path
-from menuforge.shell import forget
+from menuforge.shell import explorer, forget
 from menuforge.shell.registry import MemoryRegistry
 from menuforge.ui.prompt import NullPrompter
+
+# What would lock, restart, empty or change the developer's PC: a test that needs one of
+# these puts its own in its place.
+_DESKTOP = (
+    "shell_open", "lock_workstation", "disconnect_session", "suspend", "quit_explorer",
+    "refresh_explorer", "empty_recycle_bin", "trim_memory", "select_all_in_explorer",
+    "block_input", "take_ownership",
+)  # fmt: skip
+
+
+def _untouchable(name: str, *_args: object, **_kwargs: object) -> None:
+    raise AssertionError(f"a test reached winapi.{name}")
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +45,13 @@ def isolated_home(
     monkeypatch.setattr(winapi, "hotkey_is_free", lambda code: True)
     monkeypatch.setattr(winapi, "typed_with", lambda code: "")
     monkeypatch.setattr(winapi, "notify_shortcut", lambda path, created: None)
+    memory = MemoryRegistry()
+    monkeypatch.setattr(explorer, "registry", lambda: memory)
+    for name in _DESKTOP:
+        monkeypatch.setattr(winapi, name, partial(_untouchable, name))
+    for module in (access, system):  # nor may these start a program, such as icacls or shutdown
+        for name in ("start", "start_line"):
+            monkeypatch.setattr(module, name, partial(_untouchable, name))
     # Never wait for, or hold up, a real MenuForge or a test run in parallel.
     monkeypatch.setattr(lock, "NAMESPACE", f"MenuForge-test-{os.getpid()}")
     return home
