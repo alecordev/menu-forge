@@ -325,9 +325,16 @@ def run_entry(config: "Config", entry: "MenuEntry", selection: list[str], ui: "L
     if entry.preview is not None:
         preview = entry.preview
 
+    def save(name: str, answers: dict[str, Any]) -> str:
+        from menuforge.shell import control
+        from menuforge.shell.registry import WinRegistry
+
+        return control.save_preset(config.source, entry, name, raw | answers, WinRegistry())
+
+    keepable = any(not spec.secret for spec in asked)  # a password is never saved
     while True:
         if asked:
-            answers = ui.form(title, asked, raw)
+            answers = ui.form(title, asked, raw, save=save if keepable else None)
             if answers is None:
                 return
             raw.update(answers)

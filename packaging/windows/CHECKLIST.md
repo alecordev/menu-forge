@@ -75,6 +75,12 @@ On Windows 11 every step below starts with *Show more options* (or Shift+F10).
 - [ ] **13.** Again, answer **Yes**: an elevated Command Prompt opens in the `files` folder.
       Close it. Without Shift, **Terminal here** opens a normal one in the same folder.
 
+## Saved options
+
+- [ ] **13g.** Right-click a file, **Rename...**, fill in `lower`, **Save as menu entry...**, give it
+      a name: nothing is renamed yet. Cancel. Right-click again: the new entry is there, and shows
+      its preview without asking for rules.
+
 ## Windows jobs
 
 - [ ] **13a.** Right-click empty space, **MenuForge Quick** > Windows tools > **Task Manager** and

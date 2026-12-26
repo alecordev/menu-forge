@@ -11,6 +11,7 @@ import sys
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
+from random import Random
 from typing import Any
 
 import pytest
@@ -423,6 +424,69 @@ class TestRecords:
             with pytest.raises(CommandError, match="not a record"):
                 records.under([tmp_path])
 
+    @staticmethod
+    def write(folder: Path, *steps: tuple[Path, str]) -> Path:
+        """One run's file: an item with its rules, or without any when it was given back."""
+        before = set(folder.glob("*.jsonl"))
+        records = ownership.Records(folder)
+        for path, sddl in steps:
+            records.add(path, sddl) if sddl else records.given_back(path)
+        records.close()
+        (made,) = set(folder.glob("*.jsonl")) - before
+        return made
+
+    def test_tidy_keeps_what_is_still_needed(self, tmp_path: Path) -> None:
+        folder, x, y = tmp_path / "records", tmp_path / "x", tmp_path / "y"
+        records = ownership.Records(folder)
+        assert records.tidy() == 0 and not folder.exists()
+        both = self.write(folder, (x, "one"), (y, "two"))
+        back = self.write(folder, (x, ""))
+        # Without "x was given back", the first file would say that x is still taken.
+        assert records.tidy() == 0 and {both, back} == set(folder.iterdir())
+        assert records.under([tmp_path]) == [(y, "two")]
+        self.write(folder, (y, ""))
+        assert records.tidy() == 3 and list(folder.iterdir()) == []
+
+    def test_tidy_after_taking_again(self, tmp_path: Path) -> None:
+        folder, x = tmp_path / "records", tmp_path / "x"
+        self.write(folder, (x, "one"))
+        self.write(folder, (x, ""))
+        again = self.write(folder, (x, "new"))
+        records = ownership.Records(folder)
+        assert records.tidy() == 2 and list(folder.iterdir()) == [again]
+        assert records.under([x]) == [(x, "new")]
+
+    def test_tidy_never_changes_the_answer(self, tmp_path: Path) -> None:
+        random = Random(7)
+        items = [tmp_path / name for name in "abc"]
+        for number in range(40):
+            folder = tmp_path / f"records{number}"
+            for run in range(6):
+                chosen = random.sample(items, random.randint(1, 3))
+                self.write(folder, *((i, random.choice(["", f"rules{run}"])) for i in chosen))
+            records = ownership.Records(folder)
+            before = sorted(records.under(items))
+            records.tidy()
+            assert sorted(records.under(items)) == before
+            assert records.tidy() == 0, "once is enough"
+
+    def test_tidy_leaves_a_file_in_use(self, tmp_path: Path) -> None:
+        folder, x = tmp_path / "records", tmp_path / "x"
+        first = self.write(folder, (x, "one"))
+        self.write(folder, (x, ""))
+        records = ownership.Records(folder)
+        with first.open("a"):
+            assert records.tidy() == 0
+        assert records.under([x]) == [] and records.tidy() == 2
+
+    def test_tidy_touches_nothing_when_a_file_is_damaged(self, tmp_path: Path) -> None:
+        folder, x = tmp_path / "records", tmp_path / "x"
+        self.write(folder, (x, "one"))
+        self.write(folder, (x, "")).write_text("{}\n")
+        with pytest.raises(CommandError, match="not a record"):
+            ownership.Records(folder).tidy()
+        assert len(list(folder.iterdir())) == 2
+
 
 class TestTakeOwnership:
     @pytest.fixture
@@ -459,6 +523,37 @@ class TestTakeOwnership:
         assert rules[tree / "sub" / "d.txt"] == BEFORE and rules[tree / "a.txt"] != BEFORE
         run("take-ownership", [tree], restore=True)
         assert set(rules.values()) == {BEFORE}
+        left = ownership.Records(paths.state_dir() / "ownership").under([tree])
+        assert [path.name for path, _rules in left] == ["b.TXT"], "it could not be changed"
+
+    def test_records_stay_for_what_could_not_be_given_back(
+        self, run: Runner, tree: Path, rules: dict[Path, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        item, folder = tree / "a.txt", paths.state_dir() / "ownership"
+        run("take-ownership", [item], account=ME)
+        kept = {file: file.read_bytes() for file in folder.iterdir()}
+        run("take-ownership", [item], dry_run=True, restore=True)
+        works = winapi.set_security
+
+        def refuse(path: str, sddl: str, *, protected: bool) -> None:
+            raise PermissionError(5, "Access is denied")
+
+        monkeypatch.setattr(winapi, "set_security", refuse)
+        assert run("take-ownership", [item], restore=True).report.failed
+        assert {file: file.read_bytes() for file in folder.iterdir()} == kept and kept
+        monkeypatch.setattr(winapi, "set_security", works)
+
+        def busy(_self: object) -> int:
+            raise PermissionError(32, "in use")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ownership.Records, "tidy", busy)
+            report = run("take-ownership", [item], restore=True).report
+        assert not report.failed and rules[item] == BEFORE, "tidying up is not the job"
+        assert len(list(folder.iterdir())) == 2
+        run("take-ownership", [item], account=ME)
+        run("take-ownership", [item], restore=True)
+        assert list(folder.iterdir()) == [], "the next time does it"
 
     def test_restore_leaves_nothing_to_restore(
         self, run: Runner, tree: Path, rules: dict[Path, str]

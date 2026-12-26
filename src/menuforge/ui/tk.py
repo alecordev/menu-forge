@@ -17,7 +17,7 @@ from typing import Any
 from menuforge import APP_NAME
 from menuforge.core.context import Report
 from menuforge.core.options import OptionSpec
-from menuforge.errors import Cancelled
+from menuforge.errors import Cancelled, MenuForgeError
 
 _FOLDER_OPTIONS = {"to", "out", "folder", "dest", "destination"}
 _UNCHANGED = "(unchanged)"
@@ -118,9 +118,15 @@ class TkUI:
         self._call(lambda: show(f"{title} - {APP_NAME}", text, parent=self.root))
 
     def form(
-        self, title: str, specs: Sequence[OptionSpec], initial: Mapping[str, Any]
+        self,
+        title: str,
+        specs: Sequence[OptionSpec],
+        initial: Mapping[str, Any],
+        save: Callable[[str, dict[str, Any]], str] | None = None,
     ) -> dict[str, Any] | None:
-        return self._call(lambda: self._form(title, specs, initial))
+        """``save`` gets a name and what is filled in, for a button that keeps it as a menu
+        entry. It returns what to tell the user."""
+        return self._call(lambda: self._form(title, specs, initial, save))
 
     def open_settings(self, config: Path | None) -> None:
         from menuforge.ui.settings import SettingsWindow
@@ -130,7 +136,11 @@ class TkUI:
     # -- form ----------------------------------------------------------------
 
     def _form(
-        self, title: str, specs: Sequence[OptionSpec], initial: Mapping[str, Any]
+        self,
+        title: str,
+        specs: Sequence[OptionSpec],
+        initial: Mapping[str, Any],
+        save: Callable[[str, dict[str, Any]], str] | None,
     ) -> dict[str, Any] | None:
         window = self._dialog(title)
         frame = ttk.Frame(window, padding=14)
@@ -206,7 +216,35 @@ class TkUI:
             result = {name: get() for name, get in getters.items()}
             window.destroy()
 
+        def keep() -> None:
+            """The dialog stays open: saving is not running."""
+            assert save is not None
+            name = simpledialog.askstring(
+                "Save as menu entry",
+                "Name of the new entry. It will run with what is filled in here.",
+                parent=window,
+                initialvalue=f"{title} (my options)",
+            )
+            window.grab_set()
+            if name is None:
+                return
+            try:
+                said = save(name, {option: get() for option, get in getters.items()})
+            except (MenuForgeError, OSError) as exc:
+                messagebox.showerror(APP_NAME, str(exc), parent=window)
+            else:
+                messagebox.showinfo(APP_NAME, said, parent=window)
+
         buttons = ttk.Frame(frame)
+        if save is not None:
+            button = ttk.Button(buttons, text="Save as menu entry...", command=keep)
+            button.pack(side="left", padx=(0, 24))
+
+            def pressed(_event: object) -> str:
+                keep()
+                return "break"  # Enter in the rest of the window is OK, which runs it
+
+            button.bind("<Return>", pressed)
         buttons.grid(row=row, column=0, columnspan=3, sticky="e", pady=(10, 0))
         ttk.Button(buttons, text="OK", command=accept, default="active").pack(side="left", padx=4)
         ttk.Button(buttons, text="Cancel", command=window.destroy).pack(side="left")

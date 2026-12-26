@@ -170,7 +170,8 @@ Easy Context Menu.
 - `take-ownership` records the owner and access rules of each item before it changes them, in the
   `ownership` folder of the state folder. `--restore` (**Give ownership back**) puts exactly those
   back, for the items you select and what is in them. It goes by path: an item that was moved or
-  renamed since is not found, and files made in the meantime are left as they are.
+  renamed since is not found, and files made in the meantime are left as they are. Records that
+  nothing depends on any more are then deleted.
 - `copy-ip --public` is the only command that uses the internet: one request to
   `checkip.amazonaws.com`, or the service in `--url`.
 - A folder selected together with items inside it is handled once.
@@ -397,6 +398,12 @@ a config file. `enabled = false` in the TOML still works and wins.
 
 In the GUI, options a command marks as essential are asked in a generated dialog unless the
 entry presets them. In a dialog, list values are separated with `;`.
+
+**Save as menu entry...** in that dialog keeps what you filled in as a new entry behind the one you
+used, or behind its submenu if that has 16 entries already. It asks for a name and does not run the
+command. The new entry asks only for passwords, which are never saved, and for a required value,
+list, folder or replacement text that you left empty. It is saved like in the settings window: with a copy first,
+and with the installed menu updated. If there is no settings file yet, this makes one.
 
 ### Template variables (`exec`)
 

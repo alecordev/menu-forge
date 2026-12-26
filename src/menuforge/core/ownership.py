@@ -1,10 +1,12 @@
 """Owner and access rules as text (SDDL), and the record that makes changing them reversible.
 
 Everything here is plain text and files; reading and writing the rules of a real file is in
-core/winapi.py. A record is written before each change. Records are only ever added to: giving an
-item back adds a line that says so, so a run that is killed loses nothing.
+core/winapi.py. A record is written before each change. Files are only ever added to: giving an
+item back adds a line that says so, so a run that is killed loses nothing. A whole file goes once
+nothing depends on it any more, see ``Records.tidy``.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -113,6 +115,41 @@ class Records:
             for path, sddl in found.values()
             if any(is_within(path, item) for item in items)
         ]
+
+    def tidy(self) -> int:
+        """Delete the files that ``under`` gives the same answers without. Returns how many.
+
+        A file has to stay while it holds the original rules of an item that was not given back,
+        and also while it says "given back" of an item that a file which stays has a record of:
+        without that line the item would count as taken again.
+        """
+        files = []
+        for file in sorted(self.folder.glob("*.jsonl")):
+            size = file.stat().st_size
+            files.append((file, size, self._read(file)))
+        source: dict[str, Path] = {}  # item not given back -> the file with its first record
+        for file, _size, rows in files:
+            for path, sddl in rows:
+                key = os.path.normcase(path)
+                if sddl is None:
+                    source.pop(key, None)
+                else:
+                    source.setdefault(key, file)
+        needed, gone = set(source.values()), 0
+        recorded: set[str] = set()
+        for file, size, rows in files:  # the oldest first: a run that is killed does no harm
+            taken = {os.path.normcase(path) for path, sddl in rows if sddl is not None}
+            given_back = {os.path.normcase(path) for path, sddl in rows if sddl is None}
+            if file not in needed and not given_back & recorded:
+                # Windows does not delete what another run has open; and one that has just
+                # finished has made its file longer.
+                with contextlib.suppress(OSError):
+                    if file.stat().st_size == size:
+                        file.unlink()
+                        gone += 1
+                        continue
+            recorded |= taken
+        return gone
 
     @staticmethod
     def _read(file: Path) -> list[tuple[str, str | None]]:

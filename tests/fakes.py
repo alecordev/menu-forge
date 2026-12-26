@@ -30,6 +30,7 @@ class FakeUI:
         self.confirms: list[str] = []
         self.worker_threads: list[int] = []
         self.closed = False
+        self.save: Callable[[str, dict[str, Any]], str] | None = None
 
     def confirm(self, message: str, *, default: bool = False) -> bool:
         self.confirms.append(message)
@@ -45,8 +46,13 @@ class FakeUI:
         return self.input(message)
 
     def form(
-        self, title: str, specs: Sequence[OptionSpec], initial: Mapping[str, Any]
+        self,
+        title: str,
+        specs: Sequence[OptionSpec],
+        initial: Mapping[str, Any],
+        save: Callable[[str, dict[str, Any]], str] | None = None,
     ) -> dict[str, Any] | None:
+        self.save = save
         self.form_calls.append((title, [s.name for s in specs], dict(initial)))
         return self.forms.pop(0) if self.forms else {}
 

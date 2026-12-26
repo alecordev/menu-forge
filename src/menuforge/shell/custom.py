@@ -107,6 +107,18 @@ def presets(command: str, raw: Mapping[str, Any]) -> dict[str, Any]:
     return found
 
 
+def answered(command: str, raw: Mapping[str, Any]) -> dict[str, Any]:
+    """Like ``presets``, for a dialog that was filled in to use the command: what it asked for is
+    kept even where it is the default, or it would be asked for again."""
+    found = presets(command, raw)
+    for spec in form_specs(command):
+        if spec.prompt and not spec.required and spec.name in raw and spec.name not in found:
+            value = coerce(spec, raw[spec.name])
+            if value not in (None, []):  # nothing was given, so it is asked for again
+                found[spec.name] = value
+    return found
+
+
 # --------------------------------------------------------------- the entries
 
 
@@ -119,6 +131,7 @@ class Item:
     options: dict[str, Any] = dataclasses.field(default_factory=dict)
     icon: str = ""
     when: model.When | None = None
+    preview: bool | None = None  # not in the editor, which leaves it as it is
 
 
 def default_when(command: str) -> model.When:
@@ -137,6 +150,7 @@ def _table(item: Item, root: str) -> dict[str, Any]:
         "command": item.command or None,
         "options": item.options or None,
         "icon": item.icon.strip() or None,
+        "preview": item.preview,
     }
     if root != "sendto" and item.command:
         table["when"] = when
@@ -172,8 +186,9 @@ def usual_title(command: str) -> str:
     return registry.get(command).title.rstrip(". ")
 
 
-def add(text: str, parent: Place, item: Item, submenu: str = "") -> str:
-    """The draft with a new entry at the end of ``parent``, or in a new submenu there."""
+def add(text: str, parent: Place, item: Item, submenu: str = "", after: Place | None = None) -> str:
+    """The draft with a new entry at the end of ``parent`` (or behind ``after``, which is in it),
+    or in a new submenu there."""
     if not item.title.strip():
         raise OptionError("Give the entry a name.")
     taken = taken_ids(text)
@@ -184,7 +199,7 @@ def add(text: str, parent: Place, item: Item, submenu: str = "") -> str:
         if parent[0] == "sendto":
             raise OptionError("The Send to menu has no submenus.")
         table = {"id": fresh(submenu, taken), "title": submenu.strip(), "items": [table]}
-    return entries.add(text, parent, table)
+    return entries.add(text, parent, table, after)
 
 
 def change(text: str, path: Path, place: Place, item: Item) -> str:

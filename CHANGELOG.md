@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org/). Before 1.0, options and file formats
 may still change between minor versions; a change that needs action from you is marked **Action**.
 
+## Unreleased
+
+- *Save as menu entry...* in the dialog that asks for options: keeps what you filled in as an entry
+  of its own, next to the one you used. Passwords are never saved.
+- `take-ownership --restore` deletes the records nothing depends on any more.
+
 ## 0.2.0 (2026-12-26)
 
 - Jobs for Windows in MenuForge Quick: open its tools, power, restart Explorer, rebuild the icon

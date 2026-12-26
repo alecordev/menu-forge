@@ -13,8 +13,10 @@ from typing import Any
 
 from menuforge.config import edit, model, saved
 from menuforge.core import lock, paths, winapi
+from menuforge.core.options import schema
+from menuforge.core.registry import registry
 from menuforge.errors import CommandError, ConfigError, MenuForgeError
-from menuforge.shell import backup, hotkeys, menu, sendto, shortcuts
+from menuforge.shell import backup, custom, hotkeys, menu, sendto, shortcuts
 from menuforge.shell.registry import RegistryBackend
 
 
@@ -146,6 +148,50 @@ def save(state: State, wanted: Wanted, backend: RegistryBackend) -> list[str]:
     if state.switches is not None and off == model.read_disabled(state.path):
         switches = state.switches
     return _apply(state, text, switches, config, wanted, backend)
+
+
+_MOST = 16  # entries in a submenu, as in the menus that come with MenuForge
+
+
+def save_preset(
+    path: Path | None,
+    entry: model.MenuEntry,
+    name: str,
+    answers: Mapping[str, Any],
+    backend: RegistryBackend,
+) -> str:
+    """Add what was filled in for ``entry`` as an entry of its own, next to it. Returns what
+    to tell the user."""
+    with lock.settings():  # before reading: the new entry depends on what is there
+        state = read(path, backend)
+        options = custom.answered(entry.command, answers)
+        item = custom.Item(name, entry.command, options, entry.icon, entry.when)
+        # "preview = false" is not taken over: with other options the command may do more.
+        item.preview = entry.preview or None
+        places = list(custom.places(state.config))
+        here = next((p for p, e in places if e.command and e.id.lower() == entry.id.lower()), None)
+        parent: custom.Place = here[:-1] if here else ("menu",)
+        if here and len(parent) > 1:
+            beside = [e for p, e in places if p[:-1] == parent and not e.separator]
+            if len(beside) >= _MOST:
+                here, parent = parent, parent[:-1]  # behind the submenu
+        draft = custom.add(draft_text(state), parent, item, after=here)
+        wanted = Wanted(
+            settings={},
+            shown={ref: known.enabled for ref, known, _on in model.refs(state.config)},
+            hotkeys=dict(state.config.hotkeys),
+            menu=state.menu,
+            install_hotkeys=state.hotkeys,
+            sendto=state.sendto,
+            draft=draft,
+        )
+        notes = save(state, wanted, backend)
+    said = f"'{name.strip()}' is saved as a menu entry."
+    if any(spec.secret for spec in schema(registry.get(entry.command).Options)):
+        said += " The password is not saved: it is asked for each time."
+    if "Explorer menu updated." not in notes and "Send To updated." not in notes:
+        said += "\n\nThe menu in Explorer was not changed. To update it: menuforge shell install"
+    return said
 
 
 def _apply(

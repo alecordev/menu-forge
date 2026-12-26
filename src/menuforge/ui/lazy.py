@@ -84,9 +84,13 @@ class LazyUI:
         return self._open().pick_folder(message)
 
     def form(
-        self, title: str, specs: Sequence[OptionSpec], initial: Mapping[str, Any]
+        self,
+        title: str,
+        specs: Sequence[OptionSpec],
+        initial: Mapping[str, Any],
+        save: Callable[[str, dict[str, Any]], str] | None = None,
     ) -> dict[str, Any] | None:
-        return self._open().form(title, specs, initial)
+        return self._open().form(title, specs, initial, save)
 
     def message(self, title: str, text: str, *, error: bool = False) -> None:
         self._open().message(title, text, error=error)

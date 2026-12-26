@@ -1,5 +1,6 @@
 """Who may open files and folders, and which programs may use the network."""
 
+import contextlib
 import dataclasses
 import os
 import sys
@@ -117,6 +118,9 @@ class TakeOwnership(Command):
                 self._take(ctx, records, items, account, opts.recursive)
         finally:
             records.close()
+        if opts.restore and not ctx.dry_run:
+            with contextlib.suppress(OSError):  # the items are back; the next time will do
+                records.tidy()
 
     def _take(
         self,

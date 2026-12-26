@@ -202,10 +202,11 @@ violates one is a bug even if tests pass.
     `.mfsplit.json` manifest, the journal JSONL (`.live` while its run holds it open, and after
     a crash; `.jsonl` once finished), checksum lists (GNU `hash *name`), and
     registry backups (`backups/*.json`, `format: 1`), and
-    ownership records (`ownership/*.jsonl`, `menuforge_ownership: 1`, only ever added to),
+    ownership records (`ownership/*.jsonl`, `menuforge_ownership: 1`, only ever added to;
+    `Records.tidy` deletes whole files, and only if `under` gives the same answers without them),
     the entry on/off state (`<config>.state.json`: `{"disabled": [refs]}`, written only by
-    `config enable|disable` and the settings window). The user's TOML is changed only by the
-    settings window, only through `config/edit.py` and `config/entries.py`, and after
+    `config enable|disable` and what saves through `shell/control.py`). The user's TOML is changed only by the
+    settings window, *Save as menu entry* (`control.save_preset`) and `config update`, only through `config/edit.py` and `config/entries.py`, and after
     `saved.keep` made a copy. That copy's `about.json` says which file it is of and what was
     installed, which `control.undo` needs. Exported entries start with `menuforge_entries = 1`.
     Nothing from an imported file may take effect without a click, or be added unseen.
