@@ -3,12 +3,6 @@
 Versions follow [semantic versioning](https://semver.org/). Before 1.0, options and file formats
 may still change between minor versions; a change that needs action from you is marked **Action**.
 
-## Unreleased
-
-- *Save as menu entry...* in the dialog that asks for options: keeps what you filled in as an entry
-  of its own, next to the one you used. Passwords are never saved.
-- `take-ownership --restore` deletes the records nothing depends on any more.
-
 ## 0.2.0 (2026-12-26)
 
 - Jobs for Windows in MenuForge Quick: open its tools, power, restart Explorer, rebuild the icon
@@ -28,6 +22,9 @@ may still change between minor versions; a change that needs action from you is 
   no longer in the menu only show a message.
 - `config update` lists the entries your settings file lacks and adds the ones you name.
 - `--print` for `uuid`, `token-hex` and `timestamp`, for use in scripts.
+- *Save as menu entry...* in the dialog that asks for options: keeps what you filled in as an entry
+  of its own, next to the one you used. Passwords are never saved.
+- `take-ownership --restore` deletes the records nothing depends on any more.
 - Fixed: adding, copying, moving and importing entries in the settings window failed when
   `plugin_paths` was relative to the settings file.
 - **Action:** a settings file you already have does not get the new entries by itself; add them with
