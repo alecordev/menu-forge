@@ -320,3 +320,47 @@ def test_real_clipboard_calls_on_a_clipboard_of_their_own() -> None:
     if "window station" in done.stderr:
         pytest.skip(done.stderr.strip())
     assert done.returncode == 0 and done.stdout.strip() == "checked", done.stderr
+
+
+# ------------------------------------------------------- for scripts: --print
+
+
+class TestPrint:
+    @pytest.fixture(autouse=True)
+    def no_clipboard(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def touched(*_args: object, **_kwargs: object) -> None:
+            raise AssertionError("the clipboard was used")
+
+        for name in ("get_text", "set_text", "set_secret", "forget"):
+            monkeypatch.setattr(context.SystemClipboard, name, touched)
+
+    @pytest.mark.parametrize(
+        ("argv", "pattern"),
+        [
+            (["token-hex"], r"[0-9a-f]{16}"),
+            (["token-hex", "--bytes", "3", "-q"], r"[0-9a-f]{6}"),
+            (["uuid"], r"[0-9a-f-]{36}"),
+            (["timestamp"], r"[0-9TZ:-]{20}"),
+        ],
+    )
+    def test_only_the_value(
+        self, argv: list[str], pattern: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert cli.main([*argv, "--print"]) == 0
+        out, err = capsys.readouterr()
+        assert re.fullmatch(pattern + "\n", out) and err == ""
+
+    @pytest.mark.parametrize("other", ["--json", "--dry-run"])
+    def test_not_with_a_report(self, other: str, capsys: pytest.CaptureFixture[str]) -> None:
+        assert cli.main(["token-hex", "--print", other]) == 2
+        out, err = capsys.readouterr()
+        assert out == "" and "--print" in err
+
+    def test_nothing_on_an_error(self, capsys: pytest.CaptureFixture[str]) -> None:
+        assert cli.main(["token-hex", "--print", "--bytes", "0"]) == 2
+        assert capsys.readouterr().out == ""
+
+    @pytest.mark.parametrize("command", ["password", "secret", "copy-ip"])
+    def test_not_for_every_command(self, command: str) -> None:
+        with pytest.raises(SystemExit):
+            cli.main([command, "--print"])

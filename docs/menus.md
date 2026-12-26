@@ -35,9 +35,18 @@ menuforge config disable "@examples" "@power"      # hide what you do not need, 
 
 ## Take only some of it
 
-`menuforge config default --full` prints the file. Copy the blocks you want to your own
-`menuforge.toml` (`menuforge config init` makes one with the default menu), then run
-`menuforge config validate` and `menuforge shell install`.
+With a settings file of your own (`menuforge config init` makes one with the default menu):
+
+```powershell
+menuforge config update                        # what the full menu has and your file does not
+menuforge config update token-hex "@access"    # add an entry, and a submenu
+menuforge config update --all                  # add everything
+menuforge shell install
+```
+
+This is also how you get new entries after an update of MenuForge. Your own entries, comments and
+settings stay as they are, and `menuforge config restore` undoes it. To copy blocks by hand instead,
+`menuforge config default --full` prints the file.
 
 ## What the examples show
 

@@ -17,10 +17,12 @@ menuforge config init --full
 menuforge shell install
 ```
 
-If you have your own `menuforge.toml`, keep it. Print the full menu with
-`menuforge config default --full` and copy the blocks you want: the submenus `access` and `drive`, the entries
-`notepad` and `powershell`, and from `[[quick]]` the submenus `windows`, `windows-tools` and `power`
-and the entry `select-all`. Then run `menuforge config validate` and `menuforge shell install`.
+If you have your own `menuforge.toml`, keep it and add what is missing:
+
+```powershell
+menuforge config update "@access" "@drive" notepad powershell "@windows" "@windows-tools" "@power" select-all
+menuforge shell install
+```
 
 Hide what you do not want with `menuforge config disable <id>`, for example `"@power"`. Any of them
 can also be run in a terminal; the tables show the command.

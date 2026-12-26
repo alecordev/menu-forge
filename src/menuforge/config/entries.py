@@ -6,6 +6,7 @@ An entry is named by where it is: ("quick", 5, 2) is the third item of the sixth
 
 import copy
 import dataclasses
+import functools
 import tomllib
 from collections.abc import Mapping
 from typing import Any
@@ -24,13 +25,14 @@ class _Block:
     end: int  # one past the last line of everything in it
 
 
-def _names(header: str) -> list[str]:
+@functools.lru_cache(maxsize=4096)
+def _names(header: str) -> tuple[str, ...]:
     names, inner = [], tomllib.loads(header)
     while inner:
         ((name, inner),) = inner.items()
         names.append(name)
         inner = inner[0] if isinstance(inner, list) else inner
-    return names
+    return tuple(names)
 
 
 def _blocks(lines: list[str]) -> list[_Block]:

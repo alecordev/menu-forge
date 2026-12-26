@@ -34,7 +34,7 @@ only its own kind, so rebuild both if you use both. They also use separate `buil
 | `menuforge.spec` | The whole PyInstaller configuration, with the reason for each choice |
 | `entry.py` | Start-up script: picks the CLI or the launcher from the program's file name |
 | `build.ps1` | Runs PyInstaller with the right switches, then the smoke test |
-| `smoke.py` | Checks a built `menuforge.exe` (`python smoke.py path\to\menuforge.exe`) |
+| `smoke.py` | Checks a built `menuforge.exe` (`python smoke.py path\to\menuforge.exe`), or the source (`--source`) |
 | [`CHECKLIST.md`](CHECKLIST.md) | What only a person can check: ten minutes of clicking in Explorer |
 
 ## What you get

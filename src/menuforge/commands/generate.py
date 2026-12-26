@@ -54,6 +54,8 @@ class Generate(Quick):
 
     #: Never shown, reported or logged, and kept out of the clipboard history.
     private: ClassVar[bool] = False
+    #: The command line may write it to the terminal instead (--print).
+    printable: ClassVar[bool] = False
 
     @abstractmethod
     def make(self, opts: Any) -> str: ...
@@ -74,6 +76,7 @@ class Uuid(Generate):
     name = "uuid"
     title = "UUID"
     description = "Copy a new random UUID (version 4)."
+    printable = True
     Options = NoOptions
 
     def make(self, opts: NoOptions) -> str:
@@ -84,6 +87,7 @@ class Timestamp(Generate):
     name = "timestamp"
     title = "Timestamp"
     description = "Copy the current time in UTC, e.g. 2026-12-22T11:22:35Z."
+    printable = True
     Options = NoOptions
 
     def make(self, opts: NoOptions) -> str:
@@ -128,6 +132,7 @@ class TokenHex(Generate):
     title = "Token (hex)"
     description = "Copy random hex digits, 8 bytes unless set otherwise; they are not shown."
     private = True
+    printable = True
     Options = TokenHexOptions
 
     def run(self, ctx: Context, opts: TokenHexOptions) -> None:

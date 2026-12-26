@@ -53,7 +53,9 @@ def test_every_command_is_in_the_table() -> None:
 def test_options_exist(path: Path) -> None:
     known = {f"--{s.name.replace('_', '-')}" for c in registry.all() for s in schema(c.Options)}
     known |= {f"--no-{flag[2:]}" for flag in known}
-    known |= set(re.findall(r'"(--[a-z-]+)"', Path(cli.__file__).read_text("utf-8")))
+    scripts = [ROOT / "scripts" / "check.py", ROOT / "packaging" / "windows" / "smoke.py"]
+    for file in (Path(cli.__file__), *scripts):
+        known |= set(re.findall(r'"(--[a-z-]+)"', file.read_text("utf-8")))
     lines = [
         line
         for line in path.read_text("utf-8").splitlines()

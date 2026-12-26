@@ -143,8 +143,18 @@ def _table(item: Item, root: str) -> dict[str, Any]:
     return table
 
 
+def _entries_only(text: str) -> model.Config:
+    """What a draft has in its menus. Without the plugin folders: they may be relative to the
+    file, whose place is not known here, and ids do not depend on them."""
+    data = tomllib.loads(text)
+    settings = data.get("settings", {})
+    for key in [key for key in settings if key.replace("-", "_") == "plugin_paths"]:
+        del settings[key]
+    return model.parse(data)
+
+
 def taken_ids(text: str) -> set[str]:
-    config = model.parse(tomllib.loads(text))
+    config = _entries_only(text)
     return {entry.id.lower() for _place, entry in places(config) if entry.id}
 
 
@@ -223,7 +233,7 @@ def whole(text: str, place: Place) -> Place:
 
 def _entries_in(text: str, place: Place) -> list[tuple[Place, model.MenuEntry]]:
     """The entry at ``place`` and all in it, without separators."""
-    config = model.parse(tomllib.loads(text))
+    config = _entries_only(text)
     return [(p, e) for p, e in places(config) if p[: len(place)] == place and not e.separator]
 
 

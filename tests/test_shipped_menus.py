@@ -7,10 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from menuforge import cli
 from menuforge.config import model
 from menuforge.config.model import Config, MenuEntry
+from menuforge.core import paths
 from menuforge.core.registry import registry
-from menuforge.shell import doctor, menu, presets
+from menuforge.shell import backup, doctor, menu, presets
 from tests.conftest import Runner, full_config
 
 PAGE = Path(__file__).parents[1] / "docs" / "menus.md"
@@ -177,3 +179,61 @@ def test_ticks_of_both_menus() -> None:
     config = loaded(MINE)
     off = presets.ticks(config, every(config) | {"my-tool": False}, full=True)
     assert not off["my-tool"], "entries of one's own keep their tick"
+
+
+# ------------------------------------------------------------- config update
+
+
+class TestUpdate:
+    @pytest.fixture
+    def file(self) -> Path:
+        paths.config_path().write_bytes(MINE.replace("\n", "\r\n").encode())
+        return paths.config_path()
+
+    def update(self, *args: str) -> int:
+        return cli.main(["config", "update", *args])
+
+    def test_list_changes_nothing(self, file: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        before = file.read_bytes()
+        assert self.update() == 0
+        out = capsys.readouterr().out
+        lines = [line.split()[0] for line in out.splitlines() if line]
+        assert {"copy-path", "@access", "take-ownership", "@tools", "split"} <= set(lines)
+        assert not {"rename", "uuid", "shred", "@examples/", "my-tool"} & set(lines)
+        assert file.read_bytes() == before and not backup.backups_dir().exists()
+
+    def test_add_some_and_go_back(self, file: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        before = file.read_bytes()
+        assert self.update("token-hex", "SPLIT", "@access", "block-access", "copy-name") == 0
+        assert str(file) in capsys.readouterr().out
+        config = model.load()
+        ids = {entry.id for entry in config.entries()}
+        access = {e.id for m in full_config().menu if m.id == "access" for e in m.items}
+        assert ids == {"rename", "my-tool", "shred", "uuid"} | access | {
+            *("token-hex", "split", "copy-name")
+        }
+        assert [e.id for e in config.menu[1].items] == ["my-tool", "shred", "split"]
+        assert file.read_bytes().count(b"\n") == file.read_bytes().count(b"\r\n")
+        assert self.update("token-hex") == 2, "it is there now"
+        assert "token-hex" in capsys.readouterr().err
+        assert cli.main(["config", "restore"]) == 0 and file.read_bytes() == before
+
+    def test_all(self, file: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        assert self.update("--all") == 0
+        assert {e.id for e in full_config().entries()} <= {e.id for e in model.load().entries()}
+        capsys.readouterr()
+        assert self.update() == 0 and "every entry" in capsys.readouterr().out
+
+    def test_refusals(self, file: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        before = file.read_bytes()
+        for wrong in (["token-hex", "nope"], ["--all", "split"], ["uuid"]):
+            assert self.update(*wrong) == 2, wrong
+        assert cli.main(["config", "show", "--all"]) == 2
+        assert file.read_bytes() == before
+        for broken in (b"\xff", b"[settings", b"[settings]\nnope = 1\n"):
+            file.write_bytes(broken)
+            assert self.update("--all") == 2 and file.read_bytes() == broken
+        file.unlink()
+        capsys.readouterr()
+        assert self.update() == 2 and "config init" in capsys.readouterr().err
+        assert not file.exists()

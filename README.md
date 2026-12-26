@@ -260,6 +260,8 @@ how to try the full one without keeping it.
 menuforge config init                # write the default menu to a commented file
 menuforge config init --full         # or the full one
 menuforge config default --full      # only print it, to copy blocks from
+menuforge config update              # list what the full menu has and your file does not
+menuforge config update token-hex "@access"    # and add some of that
 ```
 
 After editing run `menuforge config validate` and `menuforge shell install`.
@@ -340,7 +342,10 @@ to copy.
 That is fine for a name or a suffix; for keys use **Secret**, which has at least 16 bytes. An entry
 with a length of its own: `options = { bytes = 16 }`.
 
-Secrets, tokens and passwords are never shown, reported or logged, and are marked so that Windows keeps
+In a script, `menuforge token-hex --print` writes the value to the terminal and leaves the clipboard
+alone; `uuid` and `timestamp` have `--print` too. What a terminal shows can end up in a log.
+
+Except with `--print`, secrets, tokens and passwords are never shown, reported or logged, and are marked so that Windows keeps
 them out of the clipboard history (Win+V) and does not sync them to other devices. Other clipboard
 programs are asked to ignore them too, but may not. After 60 seconds they are cleared from the
 clipboard, unless you copied something else in the meantime (`clear_secrets_after`, 0 = never).
@@ -616,10 +621,9 @@ written for people and coding agents alike. In PowerShell:
 
 ```
 uv sync
-uv run pytest                        # never touches your registry, clipboard or Recycle Bin
 uv run ruff format .
-uv run ruff check .
-uv run mypy
+uv run python scripts/check.py       # all checks side by side: lint, types, tests, smoke test
+uv run pytest                        # only the tests; never touches your registry or clipboard
 packaging\windows\build.ps1          # optional: stand-alone programs, see packaging/windows
 ```
 

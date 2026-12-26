@@ -1,8 +1,11 @@
 """Check a built menuforge.exe: run real commands on files in a temp folder.
 
-Usage:  python smoke.py path\\to\\menuforge.exe [--extras]
+Usage:  python smoke.py path\\to\\menuforge.exe|--source [--extras]
 
 --extras also checks image conversion and encryption (builds without -Lean).
+
+--source instead of a program runs MenuForge from the source, with the Python that runs this.
+That is quick, and finds out before a build whether this script still fits the program.
 
 Everything happens inside a temporary folder that is also MENUFORGE_HOME, so the
 build under test never sees the real configuration or user files. `shell plan` only
@@ -17,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -37,7 +41,9 @@ def tiny_png() -> bytes:
 
 
 def main() -> int:
-    exe = Path(sys.argv[1]).resolve()
+    source = sys.argv[1] == "--source"
+    exe = Path(sys.executable if source else sys.argv[1]).resolve()
+    program = [sys.executable, "-P", "-m", "menuforge"] if source else [str(exe)]
     extras = "--extras" in sys.argv[2:]
     with tempfile.TemporaryDirectory(prefix="menuforge-smoke-") as tmp:
         home, work = Path(tmp) / "home", Path(tmp) / "work"
@@ -50,7 +56,7 @@ def main() -> int:
 
         def run(*args: str) -> str:
             done = subprocess.run(
-                [str(exe), *args], cwd=work, env=env, capture_output=True, text=True, timeout=120
+                [*program, *args], cwd=work, env=env, capture_output=True, text=True, timeout=120
             )
             if done.returncode != 0:
                 raise SystemExit(
@@ -59,7 +65,8 @@ def main() -> int:
             return done.stdout
 
         assert "MenuForge" in run("--version")
-        if (exe.parent / "_internal").is_dir():  # a folder build: the licences must be with it
+        if not source and (exe.parent / "_internal").is_dir():
+            # A folder build: the licences must be with it.
             texts = exe.parent / "_internal" / "licenses"
             wanted = {"MenuForge", "Python"} | (
                 {"pillow", "cryptography", "cffi"} if extras else set()
@@ -68,13 +75,16 @@ def main() -> int:
             assert wanted <= held, f"licences missing: {wanted - held}"
         listed = {c["name"] for c in json.loads(run("commands", "--json"))}
         assert {"rename", "zip", "extract", "json-to-csv", "checksum", "sync"} <= listed, listed
-        for name in sorted(listed):  # every command module imports and builds its options
-            run(name, "--help")
+        with ThreadPoolExecutor(8) as pool:  # every command module imports and builds its options
+            helps = pool.map(lambda name: run(name, "--help"), sorted(listed))
+            assert all("usage:" in text for text in helps)
         assert "OK:" in run("config", "validate")  # the bundled default.toml is readable
         assert "copy-path" in run("config", "list")
         assert "take-ownership" in run("config", "default", "--full")
         plan = run("shell", "plan")
-        assert "menuforgew.exe" in plan and "--entry" in plan, "menu must start the windowless exe"
+        assert ("pythonw.exe" if source else "menuforgew.exe") in plan and "--entry" in plan, (
+            "the menu must start the windowless program"
+        )
 
         run("zip", "a.txt", "folder", "--name", "bundle")
         run("extract", "bundle.zip", "--out", "out")
@@ -104,7 +114,7 @@ def main() -> int:
         # Reads the real registry and Send To folder, so what it finds depends on this PC:
         # what counts is that every check ran.
         doctor = subprocess.run(
-            [str(exe), "doctor", "--json", str(work)],
+            [*program, "doctor", "--json", str(work)],
             cwd=work, env=env, capture_output=True, text=True, timeout=120,
         )  # fmt: skip
         assert doctor.returncode in (0, 1), doctor.stderr
@@ -115,7 +125,7 @@ def main() -> int:
         assert not any("could not be checked" in f["text"] for f in found), found
         (work / "folder" / "junk.tmp").write_bytes(b"x")
         refused = subprocess.run(
-            [str(exe), "delete-pattern", "folder", "--patterns", "*.tmp"],
+            [*program, "delete-pattern", "folder", "--patterns", "*.tmp"],
             cwd=work, env=env, capture_output=True, text=True, timeout=120,
             stdin=subprocess.DEVNULL,
         )  # fmt: skip
@@ -135,7 +145,7 @@ def main() -> int:
         assert not (home / "state" / "backups").exists(), (
             "the smoke test must not touch the registry"
         )
-    print(f"smoke test passed: {exe}")
+    print(f"smoke test passed: {'the source' if source else exe}")
     return 0
 
 

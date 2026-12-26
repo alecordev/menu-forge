@@ -270,3 +270,27 @@ class TestCustom:
     def test_passwords_are_never_preset(self) -> None:
         assert all(not s.secret for s in custom.form_specs("encrypt"))
         assert "password" not in custom.presets("encrypt", {"password": "x"})
+
+
+@pytest.mark.parametrize("key", ["plugin_paths", "plugin-paths"])
+def test_plugin_folders_relative_to_the_file(tmp_path: Path, key: str) -> None:
+    """Every action of the settings window works with them, not only opening it."""
+    from menuforge.shell import share
+
+    (tmp_path / "plugins").mkdir()
+    file = tmp_path / "menuforge.toml"
+    text = f"[settings]\n{key} = ['plugins']\n[[menu]]\nid = 'a'\ncommand = 'rename'\n"
+    place, tool = ("menu", 0), custom.Item("Tool", "exec", {"program": "code"})
+    for result in (
+        custom.add(text, ("menu",), tool),
+        custom.add(text, ("menu",), tool, "New submenu"),
+        custom.change(text, file, place, custom.Item("Other", "rename")),
+        custom.duplicate(text, place),
+        custom.relocate(custom.pin(text, place), place, ("quick",)),
+        custom.add_separator(text, place),
+        custom.delete(custom.duplicate(text, place), file, place),
+        share.add(text, {"menu": [{"command": "zip"}]}),
+    ):
+        assert result != text and f"{key} = ['plugins']" in result
+        config = custom.parse(result, file)
+        assert config.settings.plugin_paths == [str(tmp_path / "plugins")]

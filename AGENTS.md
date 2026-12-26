@@ -35,6 +35,7 @@ Use `uv` for everything. Never call `pip` or a bare `python` to manage the envir
 
 ```
 uv sync                                   # create/update .venv with dev tools
+uv run python scripts/check.py            # everything below at once, and the smoke test
 uv run pytest                             # unit tests (hermetic, a few seconds)
 uv run pytest --cov                       # with coverage, including the windows; keep it above 95%
 uv run pytest -m system                   # opt-in: real desktop session, see "Guardrails"
@@ -45,7 +46,8 @@ uv run menuforge commands                 # run the CLI from the working tree
 uv add <pkg> / uv add --dev <pkg>         # dependencies (ask before adding a runtime one)
 ```
 
-Definition of done for any change: `ruff format`, `ruff check`, `mypy` and `pytest` all clean,
+Definition of done for any change: `scripts/check.py` passes (`ruff format`, `ruff check`, `mypy`,
+`pytest` with coverage, `packaging/windows/smoke.py` against the source),
 new behaviour covered by tests, and docs (`README.md`, `RUNBOOK.md`, `CHANGELOG.md`,
 `default.toml` comments, this file) updated when behaviour or contracts changed.
 
@@ -104,6 +106,7 @@ src/menuforge/
     tk.py                TkUI: generated option form, preview/report window, progress
 packaging/windows/       PyInstaller spec, build script and smoke test for the stand-alone
                          build. Self-contained: src/ must never import from or depend on it
+scripts/check.py         every check, side by side; the only thing to run before a commit
 tests/                   pytest; conftest.py has the Runner and tree fixtures, fakes.py the FakeUI;
                          test_docs.py checks the documentation against the program;
                          test_regressions.py / test_review_findings.py / test_review_core.py hold
@@ -153,7 +156,8 @@ violates one is a bug even if tests pass.
 6. **User interaction only via `ctx.prompter`; clipboard only via `ctx.clipboard`.**
    Commands must work with `NullPrompter` (non-interactive) and may run on a worker thread.
    A generated secret goes through `ctx.clipboard.set_secret` (no clipboard history, no cloud
-   sync) and never into the report, an error message or a log. It is cleared later only if its
+   sync) and never into the report, an error message or a log. The one exception is `--print`, which
+   the user types to get it on stdout; only commands with `printable` have it. It is cleared later only if its
    token is still on the clipboard, checked and emptied while the clipboard stays open.
 7. **Options are a dataclass of `opt()` fields.** Supported types: `bool`, `int`, `float`,
    `str`, `Path`, `T | None`, `list[T]`. Give every option a `help`. Mark with

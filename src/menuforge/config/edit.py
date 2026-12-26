@@ -7,6 +7,7 @@ a refusal, never to a damaged file.
 
 import copy
 import dataclasses
+import functools
 import json
 import tomllib
 from collections.abc import Callable, Iterator, Mapping
@@ -23,6 +24,19 @@ class Statement:
     last: int
 
 
+# One edit reads the same lines many times over, and most lines are the same in the next one.
+@functools.lru_cache(maxsize=4096)
+def _section(header: str) -> str:
+    ((name, content),) = tomllib.loads(header).items()
+    return name if content == {} else ""
+
+
+@functools.lru_cache(maxsize=4096)
+def _key(statement: str) -> str:
+    """The key of a whole ``key = value``; an error if it goes on after this text."""
+    return next(iter(tomllib.loads(statement)))
+
+
 def statements(lines: list[str]) -> Iterator[Statement]:
     section, at = "", 0
     while at < len(lines):
@@ -31,22 +45,20 @@ def statements(lines: list[str]) -> Iterator[Statement]:
             at += 1
             continue
         if text.startswith("["):
-            parsed = tomllib.loads(text)
-            ((section, content),) = parsed.items()
-            section = section if content == {} else ""
+            section = _section(text)
             yield Statement(section, "", at, at)
             at += 1
             continue
         last = at
         while True:  # a value may go on over several lines
             try:
-                parsed = tomllib.loads("\n".join(lines[at : last + 1]))
+                key = _key("\n".join(lines[at : last + 1]))
                 break
             except tomllib.TOMLDecodeError:
                 last += 1
                 if last >= len(lines):
                     raise
-        yield Statement(section, next(iter(parsed)), at, last)
+        yield Statement(section, key, at, last)
         at = last + 1
 
 

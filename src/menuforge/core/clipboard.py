@@ -71,7 +71,7 @@ class ReadOnlyClipboard:
 
 
 class MemoryClipboard:
-    """In-process clipboard for tests and dry runs."""
+    """In-process clipboard for tests, and for output that goes to the terminal instead."""
 
     def __init__(self, text: str = "") -> None:
         self.text = text

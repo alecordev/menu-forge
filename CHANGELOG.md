@@ -20,8 +20,12 @@ may still change between minor versions; a change that needs action from you is 
 - **Action:** if you use MenuForge without a settings file, run `menuforge config init --full` to keep
   the menu you have, or `menuforge shell install` to get the short one. Until then, entries that are
   no longer in the menu only show a message.
-- **Action:** a settings file you already have does not get the new entries by itself; copy them from
-  `menuforge config default --full`.
+- `config update` lists the entries your settings file lacks and adds the ones you name.
+- `--print` for `uuid`, `token-hex` and `timestamp`, for use in scripts.
+- Fixed: adding, copying, moving and importing entries in the settings window failed when
+  `plugin_paths` was relative to the settings file.
+- **Action:** a settings file you already have does not get the new entries by itself; add them with
+  `menuforge config update`.
 
 ## 0.1.0 (2026-12-22)
 

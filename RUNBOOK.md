@@ -102,6 +102,7 @@ menu, which is short. The full menu has every command: [docs/menus.md](docs/menu
 menuforge config path         # where the file is (or would be)
 menuforge config init         # write the commented default there
 menuforge config init --full  # or the full menu, with examples (--force replaces your file)
+menuforge config update       # after an update: list entries your file lacks; name them to add them
 menuforge config edit         # open it in your editor
 menuforge config validate     # check it; always do this after editing
 menuforge config show         # the menu as MenuForge understands it

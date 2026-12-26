@@ -67,6 +67,13 @@ def _command_parser(cls: Any) -> argparse.ArgumentParser:
     general.add_argument("-y", "--yes", action="store_true", help="Do not ask for confirmation")
     general.add_argument("--json", action="store_true", help="Print the result as JSON")
     general.add_argument("-q", "--quiet", action="store_true", help="Only print problems")
+    if getattr(cls, "printable", False):
+        general.add_argument(
+            "--print",
+            action="store_true",
+            dest="to_terminal",
+            help="Print the value, and only that, instead of copying it",
+        )
     general.add_argument("--workers", type=int, default=0, help="Worker threads (0 = automatic)")
     general.add_argument("--config", type=Path, default=None, help="Configuration file to use")
 
@@ -107,6 +114,7 @@ def _expand_paths(raw: list[str]) -> list[Path]:
 
 
 def run_command(name: str, argv: list[str]) -> int:
+    from menuforge.core.clipboard import MemoryClipboard
     from menuforge.core.context import Context, make_journal
     from menuforge.core.options import build, schema
     from menuforge.core.registry import registry
@@ -120,6 +128,9 @@ def run_command(name: str, argv: list[str]) -> int:
     cls = registry.get(name)
 
     args = _command_parser(cls).parse_args(argv)
+    to_terminal = getattr(args, "to_terminal", False)
+    if to_terminal and (args.json or args.dry_run):
+        raise OptionError(f"{name}: --print cannot be combined with --json or --dry-run")
     raw_paths: list[str] = args.paths
     if "-" in raw_paths:
         # Explicit only: reading stdin implicitly would hang under a parent that keeps it open.
@@ -147,6 +158,8 @@ def run_command(name: str, argv: list[str]) -> int:
         config_path=args.config,
         cancel=threading.Event(),
     )
+    if to_terminal:
+        ctx.clipboard = MemoryClipboard()
     try:
         cls().execute(ctx, opts)
     except KeyboardInterrupt:
@@ -156,12 +169,14 @@ def run_command(name: str, argv: list[str]) -> int:
         report = ctx.report
         if args.json:
             _print(json.dumps(report.to_dict(), indent=2, default=str))
-        elif args.quiet:
+        elif args.quiet or to_terminal:
             for entry in report.entries:
                 if entry.status == "error":
                     _print(f"! {entry.action} {entry.path}  {entry.detail}", err=True)
         elif report.entries:
             _print(report.render())
+    if to_terminal and not report.failed:
+        _print(ctx.clipboard.get_text())
     if report.unconfirmed and not prompter.interactive:
         # A script must not take "nobody could be asked" for "done".
         _print(f"error: {name}: not confirmed, so not done. Add --yes to go ahead", err=True)
@@ -457,6 +472,43 @@ def cmd_apps(argv: list[str]) -> int:
     return EXIT_OK
 
 
+def _update_config(path: Path, refs: list[str], everything: bool) -> None:
+    """List what the full menu has and this file does not, or add some of it."""
+    from menuforge.config import saved
+    from menuforge.core import lock
+    from menuforge.shell import custom, presets
+
+    with lock.settings():
+        data = saved.read(path)
+        if data is None:
+            raise ConfigError(
+                f"{path} does not exist, so the default menu is used. Make a file first with "
+                "'menuforge config init', or with everything in it: 'menuforge config init --full'"
+            )
+        try:
+            draft = data.decode("utf-8")
+            custom.parse(draft, path)
+        except ValueError as exc:  # not UTF-8, or not TOML
+            raise ConfigError(f"{path}: {exc}") from None
+        found = presets.missing(draft, path)
+        if not found:
+            _print("Your file has every entry of the full menu.")
+            return
+        if not refs and not everything:
+            for ref, title in found:
+                _print(f"{ref:<32} {title}")
+            _print("\nAdd some with 'menuforge config update <reference>...', or all with --all.")
+            _print("A reference that starts with @ stands for all that is listed below it.")
+            return
+        result = presets.with_full_menu(draft, path, None if everything else refs)
+        custom.parse(result, path)
+        kept = saved.keep(path)
+        saved.replace(path, result.encode("utf-8"))
+    added = len(found) - len(presets.missing(result, path))
+    _print(f"Added to {path}. The file as it was: {kept}" if added else "Nothing was added.")
+    _print("'menuforge config restore' undoes this; 'menuforge shell install' updates Explorer.")
+
+
 def cmd_config(argv: list[str]) -> int:
     from menuforge.config import model
     from menuforge.core import lock, paths
@@ -466,10 +518,13 @@ def cmd_config(argv: list[str]) -> int:
         "action",
         choices=(
             "path", "init", "validate", "show", "edit", "default", "list", "enable", "disable",
-            "restore",
+            "restore", "update",
         ),
     )  # fmt: skip
-    parser.add_argument("refs", nargs="*", help="enable/disable: references from 'config list'")
+    parser.add_argument(
+        "refs", nargs="*",
+        help="enable/disable: references from 'config list'. update: what to add to your file",
+    )  # fmt: skip
     parser.add_argument("--config", type=Path, default=None)
     parser.add_argument("--force", action="store_true", help="init: overwrite an existing file")
     parser.add_argument(
@@ -477,11 +532,14 @@ def cmd_config(argv: list[str]) -> int:
         action="store_true",
         help="init, default: every command and examples, not the short menu",
     )
+    parser.add_argument("--all", action="store_true", help="update: add everything it lists")
     args = parser.parse_args(argv)
+    if args.all and (args.action != "update" or args.refs):
+        raise OptionError("config: --all is only for update, and without references")
     if args.full and args.action not in ("init", "default"):
         raise OptionError(f"config {args.action}: --full is only for init and default")
     path = args.config or paths.config_path()
-    if args.refs and args.action not in ("enable", "disable"):
+    if args.refs and args.action not in ("enable", "disable", "update"):
         raise OptionError(f"config {args.action}: takes no arguments")
 
     if args.action in ("enable", "disable"):
@@ -512,6 +570,8 @@ def cmd_config(argv: list[str]) -> int:
         _print(f"Settings are back to {used.name}; what they replaced is in {made.name}.")
         _print("'menuforge config restore' again undoes this.")
         _print("Run 'menuforge shell install' (and 'hotkeys sync', 'sendto sync') to apply them.")
+    elif args.action == "update":
+        _update_config(path, args.refs, args.all)
     elif args.action == "path":
         _print(str(path))
     elif args.action == "default":
@@ -743,6 +803,7 @@ Usage:
   menuforge apps list|disable|enable [ref]    manage other programs' menu commands
   menuforge config path|init|edit|validate|show|default
   menuforge config list|enable|disable [ref...]   switch menu entries on and off
+  menuforge config update [ref...] [--all]    add entries of the full menu that your file lacks
   menuforge config restore                    undo the last change made in the window
   menuforge undo [--dry-run] [--list]         revert the last rename/move batch
   menuforge doctor [folders...]               find problems and how to fix them
