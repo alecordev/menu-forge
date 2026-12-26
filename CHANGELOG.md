@@ -3,7 +3,7 @@
 Versions follow [semantic versioning](https://semver.org/). Before 1.0, options and file formats
 may still change between minor versions; a change that needs action from you is marked **Action**.
 
-## Unreleased
+## 0.2.0 (2026-12-26)
 
 - Jobs for Windows in MenuForge Quick: open its tools, power, restart Explorer, rebuild the icon
   cache, show hidden files and extensions, clean the temporary folder, empty the Recycle Bin, free
