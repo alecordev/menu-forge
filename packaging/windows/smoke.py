@@ -94,10 +94,10 @@ def main() -> int:
         run("find-replace", "folder", "--find", "beta", "--dry-run")
         run("sync", "folder", "--to", "copy")
         assert (work / "copy" / "b.txt").read_bytes() == b"beta\n"
-        run("config", "disable", "shred")  # takes the settings lock
-        assert "OFF  shred" in run("config", "list")
+        run("config", "disable", "zip")  # takes the settings lock
+        assert "OFF  zip" in run("config", "list")
         assert "UUID" in run("hotkeys", "list")  # only lists; the keys are not set up
-        for name in ("uuid", "secret", "password", "timestamp", "settings"):
+        for name in ("uuid", "secret", "token-hex", "password", "timestamp", "settings"):
             run(name, "--dry-run")  # without it, the real clipboard would be replaced
         assert "MenuForge.Quick" in plan, "the second menu"
         run("undo", "--list")
@@ -122,6 +122,9 @@ def main() -> int:
         assert refused.returncode == 2 and (work / "folder" / "junk.tmp").exists(), refused
         planned = run("uninstall", "--dry-run")
         assert "Would remove" in planned or "Nothing to remove" in planned, planned
+        run("config", "init", "--full")  # in the temporary folder, like everything here
+        assert "OK:" in run("config", "validate")
+        assert "take-ownership" in run("shell", "plan"), "the full menu"
         if extras:
             (work / "pic.png").write_bytes(tiny_png())
             run("convert-image", "pic.png", "--format", "jpg")
