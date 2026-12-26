@@ -325,7 +325,7 @@ class TestCli:
         assert "1 backup(s)" in listed and "before: shell install" in listed
         assert cli.main(["shell", "restore"]) == 0 and menu.owned_keys(reg) == []
         assert "again undoes this" in capsys.readouterr().out
-        assert cli.main(["shell", "restore"]) == 0 and len(menu.owned_keys(reg)) == 5
+        assert cli.main(["shell", "restore"]) == 0 and len(menu.owned_keys(reg)) == 4
         assert cli.main(["shell", "status", "extra"]) == 2
 
     def test_try_puts_everything_back(
@@ -345,7 +345,7 @@ class TestCli:
 
         monkeypatch.setattr(cli, "_wait_for_enter", interrupted)
         assert cli.main(["shell", "try"]) == 0
-        assert seen == [5], "the menu was live while waiting"
+        assert seen == [4], "the menu was live while waiting"
         assert menu.owned_keys(reg) == [], "and is gone afterwards, even after Ctrl+C"
         assert "Trial over" in capsys.readouterr().out
 

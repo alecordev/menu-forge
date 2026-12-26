@@ -199,12 +199,12 @@ def test_rest_of_the_settings_window() -> None:
         d.close()
 
         # a submenu has a name and an icon only
-        pick("@convert-copied-text"); w.edit(); d = w.dialog; assert not d._commands
+        pick("@compress"); w.edit(); d = w.dialog; assert not d._commands
         d.title.set(""); d.accept(); assert "name" in errors.pop()
-        d.title.set("Convert"); d.accept()
-        assert "Convert" in w.tree.item(w.tree.selection()[0], "text")
+        d.title.set("Pack"); d.accept()
+        assert "Pack" in w.tree.item(w.tree.selection()[0], "text")
         answer[0] = False; w.delete(); assert "submenu" in asked[-1]
-        assert "convert-copied-text" in ids()
+        assert "compress" in ids()
         w.move_to(); assert "Send to" not in w.dialog._places; w.dialog.close()
 
         # testing a command that asks and changes files: seeing the plan is the confirmation

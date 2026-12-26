@@ -95,11 +95,13 @@ overwritten files; look for those in the Recycle Bin, where `delete-pattern` put
 
 ## 3. Configure
 
-MenuForge works without a config file; it then uses its built-in default menu.
+MenuForge works without a config file; it then uses its built-in default
+menu, which is short. The full menu has every command: [docs/menus.md](docs/menus.md).
 
 ```powershell
 menuforge config path         # where the file is (or would be)
 menuforge config init         # write the commented default there
+menuforge config init --full  # or the full menu, with examples (--force replaces your file)
 menuforge config edit         # open it in your editor
 menuforge config validate     # check it; always do this after editing
 menuforge config show         # the menu as MenuForge understands it
@@ -112,9 +114,9 @@ an entry, a submenu (`items`) or a separator. The comments in the file document 
 
 ```powershell
 menuforge config list                   # every entry and submenu, with its reference and on/OFF
-menuforge config disable shred          # one entry, by id
-menuforge config disable "@tools"       # a whole submenu, by @id (quote it in PowerShell)
-menuforge config enable shred
+menuforge config disable zip            # one entry, by id
+menuforge config disable "@copy-as"     # a whole submenu, by @id (quote it in PowerShell)
+menuforge config enable zip
 ```
 
 These write only `menuforge.state.json` next to the config file. If the Explorer menu is
@@ -129,7 +131,7 @@ The second menu, **MenuForge Quick** (UUID, secrets, password, timestamp), comes
 `[[quick]]` blocks. Keyboard shortcuts are the `[hotkeys]` lines: `menuforge hotkeys sync` sets them
 up and `menuforge hotkeys remove` removes them.
 
-**Jobs for Windows itself** are in **MenuForge Quick**: the submenus *Windows*, *Windows tools* and
+**Jobs for Windows itself** are in the full menu, in **MenuForge Quick**: the submenus *Windows*, *Windows tools* and
 *Power*. In a terminal, for example:
 
 ```powershell
@@ -140,9 +142,8 @@ menuforge block-access secret.txt               # and back: --unblock
 menuforge shell restore                         # takes back the last explorer-view or drive icon
 ```
 
-If you have a settings file from an earlier version, these are not in it yet:
-[docs/easy-context-menu.md](docs/easy-context-menu.md) says which blocks to copy, and how to have them
-on This PC.
+[docs/easy-context-menu.md](docs/easy-context-menu.md) says which blocks to copy to a file you
+already have, and how to have them on This PC.
 
 All of this, and adding entries of your own, can also be done in a window: `menuforge settings`, or
 **MenuForge Quick > Settings...**. *Undo last save...* in it goes back completely;
@@ -157,7 +158,7 @@ backups then live there and your real ones are never read or written:
 
 ```powershell
 $env:MENUFORGE_HOME = "$env:TEMP\menuforge-trial"   # this terminal window only
-menuforge config init
+menuforge config init --full
 menuforge config disable shred
 menuforge zip C:\some\test\folder --dry-run
 ```

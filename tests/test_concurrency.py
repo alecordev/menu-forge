@@ -84,7 +84,7 @@ class TestLocks:
             lambda: menu.uninstall(backend),
             lambda: backup.restore(backend),
             lambda: apps.set_enabled(backend, "*/verb/edit", False),
-            lambda: model.set_enabled(None, ["shred"], False),
+            lambda: model.set_enabled(None, ["rename"], False),
             lambda: sendto.sync(self.CONFIG, Path("unused")),
             lambda: sendto.remove([]),
         ]
@@ -101,7 +101,7 @@ class TestLocks:
         process = holder("settings()")
         assert process.stdin
         threading.Timer(0.3, process.stdin.close).start()
-        assert model.set_enabled(None, ["shred"], False) == ["shred"]
+        assert model.set_enabled(None, ["rename"], False) == ["rename"]
 
     def test_a_killed_owner_does_not_leave_it_locked(
         self, holder: Callable[[str], subprocess.Popen[str]], monkeypatch: pytest.MonkeyPatch
@@ -120,7 +120,7 @@ class TestLocks:
             pass
 
     def test_parallel_changes_are_all_kept(self) -> None:
-        refs = ["shred", "rename", "zip", "extract"]
+        refs = ["copy-to", "rename", "zip", "extract"]
         code = f"""
             import sys
             from menuforge.config import model

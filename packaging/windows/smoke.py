@@ -72,6 +72,7 @@ def main() -> int:
             run(name, "--help")
         assert "OK:" in run("config", "validate")  # the bundled default.toml is readable
         assert "copy-path" in run("config", "list")
+        assert "take-ownership" in run("config", "default", "--full")
         plan = run("shell", "plan")
         assert "menuforgew.exe" in plan and "--entry" in plan, "menu must start the windowless exe"
 

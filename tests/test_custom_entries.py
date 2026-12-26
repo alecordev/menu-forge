@@ -207,7 +207,7 @@ class TestEntries:
             entries.delete(text, ("menu", 0))
 
     def test_every_entry_of_the_default_file(self) -> None:
-        text = model.default_text()
+        text = model.default_text(full=True)
         config = custom.parse(text, FILE)
         for place, entry in custom.places(config):
             if entry.separator:

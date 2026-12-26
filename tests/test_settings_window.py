@@ -196,7 +196,7 @@ class TestSave:
             self.wanted(
                 state,
                 settings={"quick_title": "Mine", "clear_secrets_after": 30},
-                shown={"password": False, "@convert-copied-text": False},
+                shown={"password": False, "@compress": False},
                 hotkeys={"uuid": "Ctrl+Alt+U", "timestamp": "Ctrl+Alt+T"},
                 menu=True,
                 install_hotkeys=True,
@@ -209,8 +209,8 @@ class TestSave:
         assert menu.in_sync(reg, menu.build_plan(state.config))
         assert {p.name for p in hotkeys.folder().iterdir()} == {"UUID.lnk", "Timestamp.lnk"}
         off = {ref for ref, entry, _on in model.refs(state.config) if not entry.enabled}
-        assert off == {"password", "@convert-copied-text"}
-        assert "# These replace the text you copied" in paths.config_path().read_text("utf-8")
+        assert off == {"password", "@compress"}
+        assert "# A second menu for small actions" in paths.config_path().read_text("utf-8")
 
         done = control.save(state, self.wanted(state, menu=False, install_hotkeys=False), reg)
         assert done == ["Explorer menu removed.", "Keyboard shortcuts removed."]
@@ -262,7 +262,7 @@ class TestSave:
         assert menu.owned_keys(reg)
         control.undo(control.read(None, reg), reg)
         assert not menu.owned_keys(reg)
-        model.set_enabled(None, ["shred"], False)
+        model.set_enabled(None, ["rename"], False)
         with pytest.raises(CommandError, match="changed somewhere else"):
             control.undo(state, reg)
 
@@ -337,10 +337,10 @@ class TestSave:
 
     def test_a_change_made_elsewhere_is_not_overwritten(self, reg: MemoryRegistry) -> None:
         state = control.read(None, reg)
-        model.set_enabled(None, ["shred"], False)
+        model.set_enabled(None, ["rename"], False)
         with pytest.raises(CommandError, match="changed somewhere else"):
             control.save(state, self.wanted(state, settings={"workers": 2}), reg)
-        assert not paths.config_path().exists() and model.read_disabled(None) == {"shred"}
+        assert not paths.config_path().exists() and model.read_disabled(None) == {"rename"}
 
     def test_the_files_own_spelling_is_used(self, reg: MemoryRegistry) -> None:
         paths.config_path().write_text(
@@ -433,8 +433,8 @@ def test_window() -> None:
         click(left + 6); assert w._shown["password"], "one click on the box"
         click(left + 40); assert w._shown["password"], "but not on the name"
         w.toggle()
-        inner = pick(w, "json-format")
-        pick(w, "@convert-copied-text"); w.toggle()
+        inner = pick(w, "zip")
+        pick(w, "@compress"); w.toggle()
         assert "off" in w.tree.item(inner, "tags"), "entries in a hidden submenu are greyed out"
         assert w.buttons["keys"].instate(["disabled"])
         pick(w, "rename"); assert w.buttons["keys"].instate(["disabled"])

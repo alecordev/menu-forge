@@ -147,7 +147,7 @@ Easy Context Menu.
 - `find-replace`: an empty `--replace` only searches. To remove matches use
   `--delete-matches`. `--backup` never replaces an existing `.bak` and skips `.bak` files.
 - `sync --mode mirror` deletes nothing if any part of the source could not be read. Add
-  `--recycle` to send what it removes to the Recycle Bin (the default menu entry does).
+  `--recycle` to send what it removes to the Recycle Bin (the entry in the full menu does).
 - The Recycle Bin exists only on fixed drives. On network folders and USB sticks a command that
   should use it stops before changing anything; `--no-recycle` deletes permanently instead.
 - `split` refuses to write over part files that already exist (`--overwrite` replaces the
@@ -247,7 +247,16 @@ settings file is plain text. Nothing is written until you press *Save*.
 
 ## Configuration
 
-`menuforge config init` writes a fully commented file; `menuforge config default` prints it.
+MenuForge comes with two menus. The **default** one is short. The **full** one has every command,
+already set up, and examples of entries of your own: [docs/menus.md](docs/menus.md) shows both and
+how to try the full one without keeping it.
+
+```
+menuforge config init                # write the default menu to a commented file
+menuforge config init --full         # or the full one
+menuforge config default --full      # only print it, to copy blocks from
+```
+
 After editing run `menuforge config validate` and `menuforge shell install`.
 
 ```toml
@@ -328,7 +337,7 @@ clipboard, unless you copied something else in the meantime (`clear_secrets_afte
 A small MenuForge process waits for that and then ends; if you sign out or end it first, the
 secret is not cleared.
 
-**Convert copied text** replaces the text on the clipboard with the result. JSON keeps its numbers
+**Convert copied text** (in the full menu) replaces the text on the clipboard with the result. JSON keeps its numbers
 and repeated keys exactly as written; only the spacing changes. If the text is not what the action
 needs, the clipboard stays as it is. What is made from a copied secret is treated as a secret too.
 
@@ -355,8 +364,8 @@ editing the file:
 
 ```
 menuforge config list                      # every entry and submenu with its reference
-menuforge config disable shred "@tools"    # an entry by id, a whole submenu by @id
-menuforge config enable shred
+menuforge config disable zip "@copy-as"     # an entry by id, a whole submenu by @id
+menuforge config enable zip
 menuforge shell install                    # apply to Explorer
 ```
 

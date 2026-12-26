@@ -22,7 +22,7 @@ from menuforge.core.options import schema
 from menuforge.errors import CommandError, ConfigError, OptionError
 from menuforge.shell import backup, explorer, launcher, menu, removal
 from menuforge.shell.registry import MemoryRegistry
-from tests.conftest import Runner
+from tests.conftest import Runner, full_config
 from tests.fakes import FakeUI
 from tests.test_settings_window import on_hidden_desktop
 
@@ -691,7 +691,7 @@ class TestThisPC:
         assert str(line).endswith("--entry uuid --target computer")
 
     def test_not_there_by_default(self) -> None:
-        plan = menu.build_plan(model.load(), LAUNCHER)
+        plan = menu.build_plan(full_config(), LAUNCHER)
         assert not any(key.path.startswith(COMPUTER) for key in plan)
 
     def test_install_and_restore(self) -> None:
@@ -720,7 +720,7 @@ class TestThisPC:
 
 
 def test_no_submenu_is_longer_than_explorer_shows() -> None:
-    config = model.load()
+    config = full_config()
     for top in (*config.menu, *config.quick):
         for entry in top.walk():
             assert len([item for item in entry.items if not item.separator]) <= 16, entry.title

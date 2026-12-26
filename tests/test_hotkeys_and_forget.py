@@ -20,7 +20,7 @@ from menuforge.errors import CommandError, ConfigError
 from menuforge.shell import backup, doctor, forget, hotkeys, launcher, removal, shortcuts
 from menuforge.shell.registry import MemoryRegistry
 from menuforge.ui.lazy import LazyUI
-from tests.conftest import Runner, names
+from tests.conftest import Runner, full_config, names
 from tests.fakes import FakeUI
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
@@ -377,8 +377,8 @@ class TestConvert:
         with pytest.raises(CommandError):
             self.convert(run, "{", "json-format", dry_run=True)
 
-    def test_every_conversion_is_in_the_default_menu(self) -> None:
-        used = {e.options["to"] for e in model.load().entries() if e.command == "clip-convert"}
+    def test_every_conversion_is_in_the_full_menu(self) -> None:
+        used = {e.options["to"] for e in full_config().entries() if e.command == "clip-convert"}
         assert used == set(convert_text.CONVERSIONS)
 
 

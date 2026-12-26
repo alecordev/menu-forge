@@ -12,8 +12,13 @@ may still change between minor versions; a change that needs action from you is 
   Owners and access rules are recorded before they change.
 - Selecting many files starts faster, and `clean-temp` opens only files that are old enough.
 - A menu on drives (terminal, cleanup, optimize, icon), and optionally on This PC (`computer`).
-- **Action:** a settings file you already have does not get the new entries by itself; see
-  [docs/easy-context-menu.md](docs/easy-context-menu.md).
+- The default menu is short now. The menu with every command, and with examples of your own entries,
+  is `config init --full`; both are in [docs/menus.md](docs/menus.md).
+- **Action:** if you use MenuForge without a settings file, run `menuforge config init --full` to keep
+  the menu you have, or `menuforge shell install` to get the short one. Until then, entries that are
+  no longer in the menu only show a message.
+- **Action:** a settings file you already have does not get the new entries by itself; copy them from
+  `menuforge config default --full`.
 
 ## 0.1.0 (2026-12-22)
 

@@ -40,7 +40,7 @@ class TestCopyAndMove:
         assert len(old["items"]) == len(new["items"]) == 3 and new["title"] == "Sub (copy)"
 
     def test_every_entry_of_the_default_file_can_be_copied_and_moved(self) -> None:
-        text = model.default_text()
+        text = model.default_text(full=True)
         for place, entry in custom.places(custom.parse(text, FILE)):
             if entry.separator:
                 continue
@@ -109,7 +109,7 @@ class TestShare:
         assert tomllib.loads(share.add("", tables))["quick"][0]["command"] == "uuid"
 
     def test_the_whole_default_menu(self) -> None:
-        text = model.default_text()
+        text = model.default_text(full=True)
         tables, _ = share.read(share.export(text, [("menu", i) for i in range(5)]))
         custom.parse(share.add(text, tables), FILE)
 

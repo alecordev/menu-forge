@@ -388,9 +388,9 @@ class TestToggle:
 
     def test_works_on_the_built_in_default_without_a_config_file(self) -> None:
         assert not paths.config_path().exists()
-        model.set_enabled(None, ["shred", "@compress"], False)
+        model.set_enabled(None, ["folder-size", "@compress"], False)
         assert not paths.config_path().exists()
         loaded = model.load()
-        assert not loaded.find("shred").enabled  # type: ignore[union-attr]
+        assert not loaded.find("folder-size").enabled  # type: ignore[union-attr]
         plan = "\n".join(key.path for key in menu.build_plan(loaded))
-        assert "_shred" not in plan and "_zip" not in plan and "_split" in plan
+        assert "_folder-size" not in plan and "_zip" not in plan and "_rename" in plan

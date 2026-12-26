@@ -15,6 +15,7 @@ from menuforge.core import paths
 from menuforge.errors import CommandError, ConfigError
 from menuforge.shell import apps, launcher, menu
 from menuforge.shell.registry import MemoryRegistry
+from tests.conftest import full_config
 
 LAUNCHER = ["pythonw.exe", "-m", "menuforge.shell.launcher"]
 
@@ -24,9 +25,9 @@ def config_from(text: str) -> model.Config:
 
 
 class TestConfig:
-    def test_default_is_valid_and_covers_every_command(self) -> None:
-        config = model.load()
-        assert config.source is None and model.validate_commands(config) == []
+    def test_full_menu_is_valid_and_covers_every_command(self) -> None:
+        config = full_config()
+        assert model.validate_commands(config) == []
         used = {e.command for e in config.entries()}
         from menuforge.commands import BUILTINS
 
@@ -242,7 +243,7 @@ class TestMenuPlan:
         assert backend.values(foreign) == {"MUIVerb": "Other"}
 
     def test_default_config_plan_ids_resolve(self) -> None:
-        config = model.load()
+        config = full_config()
         for key in menu.build_plan(config, LAUNCHER):
             if key.path.endswith("\\command"):
                 entry_id = key.values[""].split("--entry ")[1].split(" ")[0]
@@ -424,6 +425,12 @@ class TestCli:
         capsys.readouterr()
         assert cli.main(["config", "validate"]) == 0 and "OK:" in capsys.readouterr().out
         assert cli.main(["config", "show"]) == 0 and "Copy as >" in capsys.readouterr().out
+        assert cli.main(["config", "init", "--force", "--full"]) == 0
+        assert path.read_text("utf-8") == model.default_text(full=True)
+        capsys.readouterr()
+        assert cli.main(["config", "default", "--full"]) == 0
+        assert "take-ownership" in capsys.readouterr().out
+        assert cli.main(["config", "show", "--full"]) == 2
         path.write_text('[[menu]]\ncommand = "rename"\noptions = { nope = 1 }\n', "utf-8")
         assert cli.main(["config", "validate"]) == 2 and "nope" in capsys.readouterr().err
 

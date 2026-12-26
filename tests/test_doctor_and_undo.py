@@ -387,7 +387,7 @@ class TestDoctor:
         menu.install(config, reg, [*good, "--config", str(tmp_path / "gone.toml")])
         assert ["gone.toml" in p.text for p in self.problems(reg)] == [True]
         menu.install(config, reg, good)
-        model.set_enabled(None, ["shred"], False)
+        model.set_enabled(None, ["rename"], False)
         assert ["differs" in p.text for p in self.problems(reg)] == [True]
 
     def test_menu_is_compared_with_the_config_it_uses(

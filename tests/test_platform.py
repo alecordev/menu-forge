@@ -14,6 +14,7 @@ from menuforge.core.clipboard import MemoryClipboard, SystemClipboard
 from menuforge.core.options import schema
 from menuforge.errors import Cancelled, CommandError, UnsupportedError
 from menuforge.ui import prompt
+from tests.conftest import full_config
 
 windows = pytest.mark.skipif(os.name != "nt", reason="Windows only")
 
@@ -267,7 +268,7 @@ class TestWinRegistry:
         from menuforge.shell.registry import WinRegistry
 
         reg = WinRegistry()
-        count = menu.install(model.load(), reg, ["pythonw.exe", "-m", "menuforge.shell.launcher"])
+        count = menu.install(full_config(), reg, ["pythonw.exe", "-m", "menuforge.shell.launcher"])
         assert count > 100 and all(
             path.startswith("hkcu\\software\\classes\\") for path in fake.writes
         )

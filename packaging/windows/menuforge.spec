@@ -31,7 +31,7 @@ LEAN = SMALL or os.environ.get("MENUFORGE_LEAN") == "1"
 # Commands are looked up by name at run time (commands/__init__.py is a table of
 # strings), so PyInstaller cannot see them by following imports: list them all.
 hidden = collect_submodules("menuforge")
-# default.toml is read through importlib.resources; it must travel as data.
+# default.toml and full.toml are read through importlib.resources; they must travel as data.
 datas = collect_data_files("menuforge")
 # Whoever gets the program must also get the licences of what is in it. build.ps1 put
 # Python's own next to the intermediate files.

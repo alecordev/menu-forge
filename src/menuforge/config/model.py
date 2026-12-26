@@ -315,9 +315,11 @@ def _hotkeys(table: Mapping[str, Any], config: Config) -> dict[str, str]:
     return found
 
 
-def default_text() -> str:
-    """The commented default configuration shipped with the package."""
-    return resources.files("menuforge.config").joinpath("default.toml").read_text("utf-8")
+def default_text(*, full: bool = False) -> str:
+    """A commented configuration shipped with the package: the short default menu, used when
+    there is no file, or the full one, which is only ever a starting point or an example."""
+    name = "full.toml" if full else "default.toml"
+    return resources.files("menuforge.config").joinpath(name).read_text("utf-8")
 
 
 def load(path: Path | None = None, *, state: bool = True) -> Config:

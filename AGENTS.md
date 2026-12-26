@@ -77,7 +77,8 @@ src/menuforge/
     edit.py              changes values in the user's TOML, line by line, and proves the result
     entries.py           the same for adding, changing, moving and deleting menu entries
     saved.py             copies of the settings files, and `config restore`
-    default.toml         the default menu; also the documentation of the config format
+    default.toml         the default menu, kept short; also documents the config format
+    full.toml            every command and examples, for `config init --full`
   commands/              one module per family; __init__.py is ONLY the lazy name table
   shell/
     registry.py          RegistryBackend protocol, WinRegistry (HKCU writes only), MemoryRegistry
@@ -185,7 +186,7 @@ violates one is a bug even if tests pass.
     releases only its own, claims each item through an exclusive `.claim` marker, and
     discards items older than its own click. Followers never load config or open windows.
     Do not "simplify" any of this without the multi-process test staying green.
-12. **Menu entry ids are stable identifiers**, of submenus too (every one in `default.toml`
+12. **Menu entry ids are stable identifiers**, of submenus too (every one in the shipped files
     has one). They compare case-insensitively. The registry stores the id; the launcher
     resolves it against the current config at click time, and refuses an entry that is
     switched off. Never derive ids from position.
@@ -210,9 +211,10 @@ violates one is a bug even if tests pass.
 1. Add or extend a module in `src/menuforge/commands/`: an options dataclass and a
    `Command` subclass with `name` (kebab-case), `title`, `description`, `group`.
 2. Register it in `BUILTINS` in `commands/__init__.py` (`"name": "module:Class"`).
-3. Add it to `config/default.toml` if it belongs in the default menu: `[[menu]]` for work on
+3. Add it to `config/full.toml` (and to the short `default.toml`, identically, only if most people
+   need it every day), and update `docs/menus.md`: `[[menu]]` for work on
    files, `[[quick]]` for small actions that need no selection (the test suite
-   checks every built-in is reachable from the default menu, and that no submenu has more than
+   checks every built-in is reachable from the full menu, and that no submenu has more than
    16 entries).
 4. Tests, at minimum: the happy path on a real temp tree; a dry run that asserts the tree
    is byte-for-byte unchanged and the report says `planned`; each conflict policy; invalid
@@ -321,7 +323,7 @@ UTF-16 or a legacy code page; preserve encoding, BOM and newline style when rewr
 
 **Config.** The loader is strict on purpose: unknown keys and wrong types are errors
 that name the location. When adding a setting or entry key, add it to the dataclass,
-to `default.toml` with a comment, and to the config tests.
+to `default.toml` and `full.toml` with a comment, and to the config tests.
 
 **UI.** The GUI form is generated from the options schema; do not hand-build dialogs
 per command. Tk objects are touched only on the Tk thread (`TkUI._call` marshals).
@@ -334,5 +336,5 @@ Mark anything Windows-only with the `windows` skip marker. Keep the default suit
 (seconds) and deterministic: no sleeps to "wait for" things, no network, no reliance on
 file timestamps you did not set yourself.
 
-**Docs and style.** Comments explain why, not what. Keep `default.toml` runnable as
+**Docs and style.** Comments explain why, not what. Keep `default.toml` and `full.toml` runnable as
 shipped. Line length 100, `ruff format` decides layout.

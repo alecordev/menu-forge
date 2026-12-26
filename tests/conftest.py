@@ -1,6 +1,7 @@
 """Shared fixtures. Every test runs with MenuForge's config/state in a temp folder."""
 
 import os
+import tomllib
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -8,7 +9,7 @@ from typing import Any
 import pytest
 
 from menuforge.commands import access, system
-from menuforge.config.model import Settings
+from menuforge.config.model import Config, Settings, default_text, parse
 from menuforge.core import lock, recycling, winapi
 from menuforge.core.clipboard import MemoryClipboard
 from menuforge.core.context import Context, make_journal
@@ -26,6 +27,11 @@ _DESKTOP = (
     "refresh_explorer", "empty_recycle_bin", "trim_memory", "select_all_in_explorer",
     "block_input", "enable_file_privileges", "set_security",
 )  # fmt: skip
+
+
+def full_config() -> Config:
+    """The menu of `config init --full`, which has every command."""
+    return parse(tomllib.loads(default_text(full=True)))
 
 
 def _untouchable(name: str, *_args: object, **_kwargs: object) -> None:

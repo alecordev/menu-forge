@@ -23,7 +23,8 @@ Set-Content "$t\source\keep.txt" 'keep'
 Set-Content "$t\target\extra.txt" 'extra'
 & $mf doctor
 explorer $t
-& $mf shell try
+& $mf config init --full --config "$t\menu.toml"
+& $mf shell try --config "$t\menu.toml"
 ```
 
 The last command waits until you press Enter in this window. Leave it open.

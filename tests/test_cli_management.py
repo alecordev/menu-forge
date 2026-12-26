@@ -40,8 +40,8 @@ class TestShell:
         )
         assert cli.main(["shell", "status"]) == 0
         status = capsys.readouterr().out
-        assert "Installed:" in status and status.count("MenuForge") == 5
-        assert cli.main(["shell", "uninstall"]) == 0 and "removed (5" in capsys.readouterr().out
+        assert "Installed:" in status and status.count("MenuForge") == 4
+        assert cli.main(["shell", "uninstall"]) == 0 and "removed (4" in capsys.readouterr().out
         assert not reg.exists("HKCU\\Software\\Classes\\*\\shell\\MenuForge")
         assert reg.notifications == 2  # type: ignore[attr-defined]
 

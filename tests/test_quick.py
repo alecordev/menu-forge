@@ -21,7 +21,7 @@ from menuforge.core.registry import registry
 from menuforge.errors import ConfigError, OptionError
 from menuforge.shell import backup, launcher, menu
 from menuforge.shell.registry import MemoryRegistry
-from tests.conftest import Runner
+from tests.conftest import Runner, full_config
 from tests.fakes import FakeUI
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
@@ -142,12 +142,12 @@ class TestMenu:
         return {key.path: key.values for key in menu.build_plan(config, ["x.exe"])}
 
     def test_default(self) -> None:
-        plan = self.plan(model.load())
+        plan = self.plan(full_config())
         assert plan[self.ROOT]["MUIVerb"] == "MenuForge Quick"
         titles = [v["MUIVerb"] for k, v in plan.items() if k.startswith(f"{self.ROOT}\\shell\\")
                   and "MUIVerb" in v]  # fmt: skip
         assert titles[:5] == ["UUID", "Secret (hex)", "Secret (URL-safe)", "Password", "Timestamp"]
-        tops = [entry for entry in model.load().quick if not entry.separator]
+        tops = [entry for entry in full_config().quick if not entry.separator]
         at = next(i for i, entry in enumerate(tops) if entry.id == "windows")
         assert [e.id for e in tops[at:]] == [
             *("windows", "windows-tools", "power", "select-all", "settings")
@@ -192,19 +192,7 @@ class TestMenu:
     def test_switching_off(self) -> None:
         model.set_enabled(None, ["password"], False)
         assert not any("password" in key for key in self.plan(model.load()))
-        everything = [
-            "uuid",
-            "secret-hex",
-            "secret-url",
-            "timestamp",
-            "@convert-copied-text",
-            "@windows",
-            "@windows-tools",
-            "@power",
-            "select-all",
-            "settings",
-        ]
-        model.set_enabled(None, everything, False)
+        model.set_enabled(None, ["uuid", "timestamp", "settings"], False)
         assert not any("Quick" in key for key in self.plan(model.load()))
 
     def test_install_restore_and_uninstall_cover_it(self) -> None:
@@ -220,6 +208,7 @@ class TestMenu:
 
     @pytest.mark.parametrize("target", ["background", "files"])
     def test_click(self, tree: Path, monkeypatch: pytest.MonkeyPatch, target: str) -> None:
+        paths.config_path().write_text(model.default_text(full=True), "utf-8")
         clipboard, ui = MemoryClipboard(), FakeUI()
         monkeypatch.setattr(
             context.SystemClipboard, "set_secret", lambda _s, t: clipboard.set_secret(t)

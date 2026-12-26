@@ -472,7 +472,14 @@ def cmd_config(argv: list[str]) -> int:
     parser.add_argument("refs", nargs="*", help="enable/disable: references from 'config list'")
     parser.add_argument("--config", type=Path, default=None)
     parser.add_argument("--force", action="store_true", help="init: overwrite an existing file")
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="init, default: every command and examples, not the short menu",
+    )
     args = parser.parse_args(argv)
+    if args.full and args.action not in ("init", "default"):
+        raise OptionError(f"config {args.action}: --full is only for init and default")
     path = args.config or paths.config_path()
     if args.refs and args.action not in ("enable", "disable"):
         raise OptionError(f"config {args.action}: takes no arguments")
@@ -508,7 +515,7 @@ def cmd_config(argv: list[str]) -> int:
     elif args.action == "path":
         _print(str(path))
     elif args.action == "default":
-        _print(model.default_text())
+        _print(model.default_text(full=args.full))
     elif args.action == "init":
         with lock.settings():
             if path.exists() and not args.force:
@@ -527,7 +534,7 @@ def cmd_config(argv: list[str]) -> int:
                 shutil.copy2(path, kept)
                 _print(f"Previous file kept as {kept}")
             temp = path.with_name(path.name + ".partial")
-            temp.write_text(model.default_text(), "utf-8")
+            temp.write_text(model.default_text(full=args.full), "utf-8")
             os.replace(temp, path)
             _print(f"Wrote {path}")
     elif args.action == "edit":

@@ -18,7 +18,7 @@ from menuforge.errors import CommandError, ConfigError, OptionError
 from menuforge.shell import apps, launcher, menu
 from menuforge.shell.registry import MemoryRegistry
 from menuforge.ui.prompt import NullPrompter
-from tests.conftest import Runner
+from tests.conftest import Runner, full_config
 
 
 def parse(text: str, source: Path | None = None) -> model.Config:
@@ -156,7 +156,7 @@ class TestLauncherMain:
 
 class TestMenuPlan:
     def test_cascade_parents_allow_large_selections(self) -> None:
-        plan = menu.build_plan(model.load(), ["launcher.exe"])
+        plan = menu.build_plan(full_config(), ["launcher.exe"])
         parents = [k for k in plan if "SubCommands" in k.values]
         assert parents
         for key in parents:

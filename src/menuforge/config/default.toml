@@ -1,4 +1,7 @@
-# MenuForge configuration.
+# MenuForge configuration: the default menu, short on purpose.
+#
+# Every command, already set up, is in the full menu:   menuforge config default --full
+# Copy blocks from there, or start from all of it:      menuforge config init --full
 #
 # After editing, run:   menuforge config validate   then   menuforge shell install
 #
@@ -45,7 +48,7 @@ clear_secrets_after = 60  # seconds until a copied secret or password is cleared
 [hotkeys]
 uuid = "Ctrl+Alt+U"
 
-# ---------------------------------------------------------------- clipboard
+# --------------------------------------------------------------- file menu
 
 [[menu]]
 id = "copy-path"
@@ -74,24 +77,6 @@ title = "Copy as"
   options = { quote = true }
 
   [[menu.items]]
-  id = "copy-posix"
-  title = "Path with forward slashes"
-  command = "copy-path"
-  options = { format = "posix" }
-
-  [[menu.items]]
-  id = "copy-unc"
-  title = "UNC path"
-  command = "copy-path"
-  options = { format = "unc" }
-
-  [[menu.items]]
-  id = "copy-url"
-  title = "file:// URL"
-  command = "copy-path"
-  options = { format = "url" }
-
-  [[menu.items]]
   separator = true
 
   [[menu.items]]
@@ -99,73 +84,11 @@ title = "Copy as"
   command = "copy-content"
 
 [[menu]]
-id = "clipboard"
-title = "Clipboard"
-
-  [[menu.items]]
-  id = "clip-append"
-  command = "clip-append"
-
-  [[menu.items]]
-  id = "clip-save"
-  command = "clip-save"
-
-# ------------------------------------------------------- rename and content
-
-[[menu]]
 separator = true
 
 [[menu]]
 id = "rename"
 command = "rename"
-
-[[menu]]
-id = "find-replace"
-command = "find-replace"
-
-[[menu]]
-id = "touch"
-command = "touch"
-
-[[menu]]
-id = "attributes"
-title = "Attributes"
-
-  [[menu.items]]
-  id = "attrib-readonly-on"
-  title = "Set read-only"
-  command = "attrib"
-  options = { readonly = true }
-
-  [[menu.items]]
-  id = "attrib-readonly-off"
-  title = "Clear read-only"
-  command = "attrib"
-  options = { readonly = false }
-
-  [[menu.items]]
-  id = "attrib-hidden-on"
-  title = "Hide"
-  command = "attrib"
-  options = { hidden = true }
-
-  [[menu.items]]
-  id = "attrib-hidden-off"
-  title = "Unhide"
-  command = "attrib"
-  options = { hidden = false }
-
-  [[menu.items]]
-  id = "attrib-readonly-off-recursive"
-  title = "Clear read-only (including contents)"
-  command = "attrib"
-  options = { readonly = false, recursive = true }
-  when = { files = false, dirs = true }
-
-# ------------------------------------------------------------ copy and move
-
-[[menu]]
-separator = true
 
 [[menu]]
 id = "copy-to"
@@ -176,40 +99,6 @@ id = "move-to"
 command = "move-to"
 
 [[menu]]
-id = "duplicate"
-command = "duplicate"
-
-[[menu]]
-id = "organize"
-title = "Organize"
-
-  [[menu.items]]
-  id = "pack"
-  command = "pack"
-
-  [[menu.items]]
-  id = "unpack"
-  command = "unpack"
-
-  [[menu.items]]
-  id = "merge-folders"
-  command = "merge-folders"
-
-  [[menu.items]]
-  id = "organize"
-  command = "organize"
-
-  [[menu.items]]
-  id = "sync"
-  command = "sync"
-  options = { recycle = true }   # what mirror removes goes to the Recycle Bin;
-  ask = ["recycle"]              # untick it for network folders and USB sticks
-
-  [[menu.items]]
-  id = "symlink"
-  command = "symlink"
-
-[[menu]]
 id = "compress"
 title = "Compress"
 
@@ -218,260 +107,26 @@ title = "Compress"
   command = "zip"
 
   [[menu.items]]
-  id = "zip-each"
-  title = "Compress each item to its own .zip"
-  command = "zip"
-  options = { each = true }
-
-  [[menu.items]]
-  id = "gzip"
-  title = "Compress to .gz (folders: .tar.gz)"
-  command = "gzip"
-
-  [[menu.items]]
-  separator = true
-
-  [[menu.items]]
   id = "extract"
   command = "extract"
   when = { files = true, dirs = false, extensions = [".zip", ".tar", ".gz", ".tgz", ".bz2", ".tbz2", ".xz", ".txz"] }
-
-# ------------------------------------------------------------------- tools
-
-[[menu]]
-id = "tools"
-title = "Tools"
-
-  [[menu.items]]
-  id = "checksum-sha256"
-  title = "SHA-256 checksum"
-  command = "checksum"
-  options = { algorithm = "sha256" }
-
-  [[menu.items]]
-  id = "checksum-md5"
-  title = "MD5 checksum"
-  command = "checksum"
-  options = { algorithm = "md5" }
-
-  [[menu.items]]
-  id = "checksum-verify"
-  title = "Verify checksum list"
-  command = "checksum"
-  options = { check = true }
-  when = { files = true, dirs = false, extensions = [".sha256", ".sha1", ".md5", ".sha512"] }
-
-  [[menu.items]]
-  id = "dedupe"
-  command = "dedupe"
-  preview = false           # the default action only reports
-
-  [[menu.items]]
-  separator = true
-
-  [[menu.items]]
-  id = "split"
-  command = "split"
-
-  [[menu.items]]
-  id = "join"
-  command = "join"
-
-  [[menu.items]]
-  id = "encrypt"
-  command = "encrypt"
-
-  [[menu.items]]
-  id = "decrypt"
-  command = "decrypt"
-
-  [[menu.items]]
-  id = "convert-image"
-  command = "convert-image"
-
-  [[menu.items]]
-  id = "json-to-csv"
-  command = "json-to-csv"
-  when = { files = true, dirs = false, extensions = [".json", ".jsonl", ".ndjson"] }
-
-  [[menu.items]]
-  id = "csv-to-json"
-  command = "csv-to-json"
-  when = { files = true, dirs = false, extensions = [".csv", ".tsv"] }
-
-  [[menu.items]]
-  separator = true
-
-  [[menu.items]]
-  id = "mail"
-  command = "mail"
-
-  [[menu.items]]
-  id = "run-args"
-  command = "run-args"
-
-  [[menu.items]]
-  id = "regsvr"
-  command = "regsvr"
-
-  [[menu.items]]
-  id = "unregsvr"
-  title = "Unregister DLL"
-  command = "regsvr"
-  options = { unregister = true }
-
-# ----------------------------------------------------------------- folders
-
-[[menu]]
-id = "folder"
-title = "Folder"
-
-  [[menu.items]]
-  id = "new-folder"
-  command = "new-folder"
-
-  [[menu.items]]
-  id = "folder-size"
-  command = "folder-size"
-
-  [[menu.items]]
-  id = "folder-size-children"
-  title = "Size of sub-folders"
-  command = "folder-size"
-  options = { children = true }
-
-  [[menu.items]]
-  id = "change-icon"
-  command = "change-icon"
-
-  [[menu.items]]
-  separator = true
-
-  [[menu.items]]
-  id = "delete-empty"
-  command = "delete-empty"
-
-  [[menu.items]]
-  id = "delete-pattern"
-  command = "delete-pattern"
-  ask = ["recycle"]              # untick it for network folders and USB sticks
-
-[[menu]]
-id = "terminal"
-command = "terminal"
-
-[[menu]]
-id = "powershell"
-title = "PowerShell here"
-command = "terminal"
-options = { shell = "powershell" }
-
-[[menu]]
-id = "terminal-admin"
-title = "Terminal here (administrator)"
-command = "terminal"
-options = { admin = true }
-when = { files = false, dirs = true, background = true, max = 1, shift = true }
-
-# ------------------------------------------------------- access and drives
-
-[[menu]]
-id = "notepad"
-title = "Open in Notepad"
-command = "exec"
-options = { program = "{env:SystemRoot}\\System32\\notepad.exe", args = ["{path}"], mode = "each", wait = false }
-when = { files = true, dirs = false, max = 1 }
-
-[[menu]]
-id = "access"
-title = "Access"
-
-  [[menu.items]]
-  id = "take-ownership"
-  command = "take-ownership"
-
-  [[menu.items]]
-  id = "restore-ownership"
-  title = "Give ownership back"
-  command = "take-ownership"
-  options = { restore = true }
-
-  [[menu.items]]
-  id = "block-access"
-  command = "block-access"
-
-  [[menu.items]]
-  id = "unblock-access"
-  title = "Unblock access"
-  command = "block-access"
-  options = { unblock = true }
-
-  [[menu.items]]
-  id = "firewall-block"
-  command = "firewall-block"
-
-  [[menu.items]]
-  id = "firewall-unblock"
-  title = "Unblock in firewall"
-  command = "firewall-block"
-  options = { unblock = true }
-
-[[menu]]
-id = "drive"
-title = "Drive"
-
-  [[menu.items]]
-  id = "drive-terminal"
-  command = "terminal"
-  when = { files = false, dirs = false, drives = true, max = 1 }
-
-  [[menu.items]]
-  id = "drive-cleanup"
-  title = "Disk Cleanup"
-  command = "exec"
-  options = { program = "{env:SystemRoot}\\System32\\cleanmgr.exe", args = ["/d", "{drive}"] }
-  when = { files = false, dirs = false, drives = true, max = 1 }
-
-  [[menu.items]]
-  id = "drive-defrag"
-  title = "Optimize (administrator)"
-  command = "exec"
-  options = { program = "{env:SystemRoot}\\System32\\defrag.exe", args = ["{drive}", "/O", "/U", "/V"], keep_open = true, admin = true }
-  when = { files = false, dirs = false, drives = true, max = 1 }
-
-  [[menu.items]]
-  id = "drive-icon"
-  title = "Change drive icon..."
-  command = "change-icon"
-  when = { files = false, dirs = false, drives = true, max = 1 }
-
-  [[menu.items]]
-  id = "drive-icon-reset"
-  title = "Restore drive icon"
-  command = "change-icon"
-  options = { icon = "", reset = true }
-  when = { files = false, dirs = false, drives = true, max = 1 }
-
-# ------------------------------------------------------------------ delete
 
 [[menu]]
 separator = true
 
 [[menu]]
-id = "delete"
-title = "Delete"
+id = "checksum-sha256"
+title = "SHA-256 checksum"
+command = "checksum"
+options = { algorithm = "sha256" }
 
-  [[menu.items]]
-  id = "delete-permanent"
-  command = "delete-permanent"
+[[menu]]
+id = "folder-size"
+command = "folder-size"
 
-  [[menu.items]]
-  id = "delete-locked"
-  command = "delete-locked"
-
-  [[menu.items]]
-  id = "shred"
-  command = "shred"
+[[menu]]
+id = "terminal"
+command = "terminal"
 
 # -------------------------------------------------------------- quick menu
 #
@@ -485,306 +140,12 @@ id = "uuid"
 command = "uuid"
 
 [[quick]]
-id = "secret-hex"
-title = "Secret (hex)"
-command = "secret"
-options = { format = "hex" }
-
-[[quick]]
-id = "secret-url"
-title = "Secret (URL-safe)"
-command = "secret"
-options = { format = "url" }
-
-[[quick]]
 id = "password"
 command = "password"
 
 [[quick]]
 id = "timestamp"
 command = "timestamp"
-
-# These replace the text you copied with the result.
-[[quick]]
-id = "convert-copied-text"
-title = "Convert copied text"
-
-  [[quick.items]]
-  id = "json-format"
-  title = "Format JSON"
-  command = "clip-convert"
-  options = { to = "json-format" }
-
-  [[quick.items]]
-  id = "json-minify"
-  title = "Minify JSON"
-  command = "clip-convert"
-  options = { to = "json-minify" }
-
-  [[quick.items]]
-  separator = true
-
-  [[quick.items]]
-  id = "base64-encode"
-  title = "Base64 encode"
-  command = "clip-convert"
-  options = { to = "base64-encode" }
-
-  [[quick.items]]
-  id = "base64-decode"
-  title = "Base64 decode"
-  command = "clip-convert"
-  options = { to = "base64-decode" }
-
-  [[quick.items]]
-  id = "url-encode"
-  title = "URL encode"
-  command = "clip-convert"
-  options = { to = "url-encode" }
-
-  [[quick.items]]
-  id = "url-decode"
-  title = "URL decode"
-  command = "clip-convert"
-  options = { to = "url-decode" }
-
-  [[quick.items]]
-  separator = true
-
-  [[quick.items]]
-  id = "plain-text"
-  title = "Remove formatting"
-  command = "clip-convert"
-  options = { to = "plain" }
-
-  [[quick.items]]
-  id = "text-sha256"
-  title = "SHA-256 of the text"
-  command = "clip-convert"
-  options = { to = "sha256" }
-
-[[quick]]
-separator = true
-
-# Jobs for Windows itself. To have a submenu on This PC as well, add to each of its entries:
-#   when = { files = false, dirs = false, background = true, computer = true }
-[[quick]]
-id = "windows"
-title = "Windows"
-
-  [[quick.items]]
-  id = "clean-temp"
-  command = "clean-temp"
-
-  [[quick.items]]
-  id = "restart-explorer"
-  command = "restart-explorer"
-
-  [[quick.items]]
-  id = "free-memory"
-  command = "free-memory"
-
-  [[quick.items]]
-  id = "block-keyboard"
-  command = "block-input"
-
-  [[quick.items]]
-  id = "block-keyboard-mouse"
-  title = "Block keyboard and mouse"
-  command = "block-input"
-  options = { mouse = true }
-
-  [[quick.items]]
-  id = "toggle-hidden"
-  title = "Show or hide hidden files"
-  command = "explorer-view"
-  options = { what = "hidden-files" }
-
-  [[quick.items]]
-  id = "toggle-extensions"
-  title = "Show or hide file name extensions"
-  command = "explorer-view"
-  options = { what = "extensions" }
-
-  [[quick.items]]
-  id = "rebuild-icons"
-  title = "Rebuild icon cache"
-  command = "restart-explorer"
-  options = { rebuild_icons = true }
-
-  [[quick.items]]
-  id = "fix-printing"
-  command = "fix-printing"
-
-  [[quick.items]]
-  id = "copy-ip"
-  command = "copy-ip"
-
-  [[quick.items]]
-  id = "copy-public-ip"
-  title = "Copy public IP address"
-  command = "copy-ip"
-  options = { public = true }
-
-  [[quick.items]]
-  id = "empty-recycle-bin"
-  command = "empty-recycle-bin"
-
-[[quick]]
-id = "windows-tools"
-title = "Windows tools"
-
-  [[quick.items]]
-  id = "tool-computer-management"
-  title = "Computer Management"
-  command = "windows-tool"
-  options = { tool = "computer-management" }
-
-  [[quick.items]]
-  id = "tool-task-manager"
-  title = "Task Manager"
-  command = "windows-tool"
-  options = { tool = "task-manager" }
-
-  [[quick.items]]
-  id = "tool-task-scheduler"
-  title = "Task Scheduler"
-  command = "windows-tool"
-  options = { tool = "task-scheduler" }
-
-  [[quick.items]]
-  id = "tool-command-prompt"
-  title = "Command Prompt"
-  command = "windows-tool"
-  options = { tool = "command-prompt" }
-
-  [[quick.items]]
-  id = "tool-registry-editor"
-  title = "Registry Editor"
-  command = "windows-tool"
-  options = { tool = "registry-editor" }
-
-  [[quick.items]]
-  id = "tool-run"
-  title = "Run..."
-  command = "windows-tool"
-  options = { tool = "run" }
-
-  [[quick.items]]
-  id = "tool-snipping-tool"
-  title = "Screen snip"
-  command = "windows-tool"
-  options = { tool = "snipping-tool" }
-
-  [[quick.items]]
-  id = "tool-sticky-notes"
-  title = "Sticky Notes"
-  command = "windows-tool"
-  options = { tool = "sticky-notes" }
-
-  [[quick.items]]
-  id = "tool-programs"
-  title = "Installed programs"
-  command = "windows-tool"
-  options = { tool = "programs" }
-
-  [[quick.items]]
-  id = "tool-all-settings"
-  title = "All settings in one list"
-  command = "windows-tool"
-  options = { tool = "all-settings" }
-
-  [[quick.items]]
-  id = "tool-system-configuration"
-  title = "System Configuration"
-  command = "windows-tool"
-  options = { tool = "system-configuration" }
-
-  [[quick.items]]
-  id = "tool-device-manager"
-  title = "Device Manager"
-  command = "windows-tool"
-  options = { tool = "device-manager" }
-
-  [[quick.items]]
-  id = "tool-services"
-  title = "Services"
-  command = "windows-tool"
-  options = { tool = "services" }
-
-  [[quick.items]]
-  id = "tool-network-connections"
-  title = "Network connections"
-  command = "windows-tool"
-  options = { tool = "network-connections" }
-
-  [[quick.items]]
-  id = "tool-control-panel"
-  title = "Control Panel"
-  command = "windows-tool"
-  options = { tool = "control-panel" }
-
-[[quick]]
-id = "power"
-title = "Power"
-
-  [[quick.items]]
-  id = "power-menu"
-  title = "Shut down dialog..."
-  command = "power"
-  options = { action = "menu" }
-
-  [[quick.items]]
-  id = "power-lock"
-  title = "Lock"
-  command = "power"
-  options = { action = "lock" }
-
-  [[quick.items]]
-  id = "power-switch-user"
-  title = "Switch user"
-  command = "power"
-  options = { action = "switch-user" }
-
-  [[quick.items]]
-  id = "power-sign-out"
-  title = "Sign out"
-  command = "power"
-  options = { action = "sign-out" }
-
-  [[quick.items]]
-  id = "power-sleep"
-  title = "Sleep"
-  command = "power"
-  options = { action = "sleep" }
-
-  [[quick.items]]
-  id = "power-hibernate"
-  title = "Hibernate"
-  command = "power"
-  options = { action = "hibernate" }
-
-  [[quick.items]]
-  id = "power-restart"
-  title = "Restart"
-  command = "power"
-  options = { action = "restart" }
-
-  [[quick.items]]
-  id = "power-shut-down"
-  title = "Shut down"
-  command = "power"
-  options = { action = "shut-down" }
-
-  [[quick.items]]
-  id = "power-force-shut-down"
-  title = "Shut down without saving"
-  command = "power"
-  options = { action = "force-shut-down" }
-
-[[quick]]
-id = "select-all"
-command = "select-all"
 
 [[quick]]
 separator = true
@@ -808,35 +169,4 @@ command = "settings"
 # command = "exec"
 # options = { program = "code", args = ["{paths}"], hidden = true }
 #
-# Its output in a Command Prompt that stays open (shell = true: just run it in one):
-#
-# [[quick]]
-# id = "git-status"
-# title = "Git status"
-# command = "exec"
-# options = { program = "git", args = ["status"], keep_open = true }
-#
-# [[menu]]
-# id = "to-mp3"
-# title = "Convert to MP3"
-# command = "exec"
-# when = { files = true, dirs = false, extensions = [".wav", ".flac"] }
-# options = { program = "ffmpeg", mode = "each", args = ["-i", "{path}", "{parent}\\{stem}.mp3"] }
-#
-# Any built-in command can be preset the same way:
-#
-# [[menu]]
-# id = "clean-build"
-# title = "Clean build artifacts"
-# command = "delete-pattern"
-# options = { patterns = ["*.pyc", "*.obj", "*.tmp"] }
-
-# ----------------------------------------------------------------- Send To
-#
-# Entries here become shortcuts in the Explorer "Send to" menu
-# (apply with `menuforge sendto sync`).
-#
-# [[sendto]]
-# name = "Backup folder"
-# command = "copy-to"
-# options = { to = "D:\\Backup", conflict = "newer" }
+# More examples, and "Send to" entries, are at the end of the full menu.

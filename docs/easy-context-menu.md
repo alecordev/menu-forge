@@ -10,14 +10,15 @@ are listed once.
 
 ## Get them
 
-They are all in the default menu, so without a settings file of your own:
+They are all in the [full menu](menus.md), so without a settings file of your own:
 
 ```powershell
+menuforge config init --full
 menuforge shell install
 ```
 
-If you have your own `menuforge.toml`, it is not changed by an update. Print the default with
-`menuforge config default` and copy the blocks you want: the submenus `access` and `drive`, the entries
+If you have your own `menuforge.toml`, keep it. Print the full menu with
+`menuforge config default --full` and copy the blocks you want: the submenus `access` and `drive`, the entries
 `notepad` and `powershell`, and from `[[quick]]` the submenus `windows`, `windows-tools` and `power`
 and the entry `select-all`. Then run `menuforge config validate` and `menuforge shell install`.
 

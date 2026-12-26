@@ -88,8 +88,8 @@ entries stay behind and do nothing.
 
 ## Configuration stays outside the program
 
-Nothing user-specific is compiled in. The program contains only the read-only default
-menu (`default.toml`), used when you have no config file.
+Nothing user-specific is compiled in. The program contains only the read-only
+default menu (`default.toml`), used when you have no config file, and the full one (`full.toml`).
 
 | What | Where | Override |
 |---|---|---|
@@ -117,7 +117,7 @@ These are deliberate; change them in `menuforge.spec` if your needs differ.
   the smoke test, so a wrong exclusion fails the build rather than a user's click.
 - **OpenSSL is kept by default** (8 MB). `hashlib` uses it for hardware-accelerated SHA;
   without it results are identical but `checksum` and `dedupe` are slower. `-Small` drops it.
-- **Pillow and cryptography are included by default**, because the default menu offers
+- **Pillow and cryptography are included by default**, because the full menu offers
   image conversion and encryption. `-Lean` leaves them out (15 MB smaller); those three
   commands then stop with a message naming the missing package.
 - **Pillow's AVIF codec is left out** (7.5 MB): `.avif` images are the only loss.
