@@ -6,12 +6,10 @@ them becomes the leader, waits until the burst has settled, and claims all
 spooled paths. See the protocol notes on ``collect``.
 
 Keep the import section of this module light: it is paid once per selected
-item. Tk and the command modules are imported only by the leader.
+item. Tk, logging and the command modules are imported only by the leader.
 """
 
-import argparse
 import contextlib
-import logging
 import os
 import sys
 import time
@@ -22,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from menuforge.core import paths
 
 if TYPE_CHECKING:
+    import logging
     import threading
 
     from menuforge.config.model import Config, MenuEntry
@@ -31,7 +30,6 @@ if TYPE_CHECKING:
     from menuforge.ui.lazy import LazyUI
     from menuforge.ui.prompt import Prompter
 
-log = logging.getLogger("menuforge.launcher")
 _POLL = 0.025
 # The leader touches its lock on every poll, so a lock this old has no owner.
 _STALE_LOCK = 3.0
@@ -43,6 +41,59 @@ _ORPHAN_AGE = 2.0
 _LITTER_AGE = 120.0
 _MAX_LOG = 1_000_000
 _DEFAULT_DEBOUNCE = 0.15
+
+
+def _log() -> "logging.Logger":
+    import logging
+
+    return logging.getLogger("menuforge.launcher")
+
+
+def _open_log(state: Path) -> None:
+    """Send what is logged to launcher.log, from now on."""
+    import logging
+
+    log = _log()
+    if log.handlers:
+        return
+    state.mkdir(parents=True, exist_ok=True)
+    _trim_log(state / "launcher.log")
+    handler = logging.FileHandler(state / "launcher.log", encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(process)d %(levelname)s %(message)s"))
+    log.addHandler(handler)
+
+
+def _close_log() -> None:
+    if "logging" in sys.modules:
+        for handler in list(_log().handlers):
+            _log().removeHandler(handler)
+            handler.close()
+
+
+class _Arguments:
+    """What our own registry keys and shortcuts pass. By hand: argparse takes longer to load
+    than everything else a follower does."""
+
+    def __init__(self, argv: list[str]) -> None:
+        self.entry, self.target = "", "files"
+        self.config: Path | None = None
+        self.paths: list[str] = []
+        rest = iter(argv)
+        for word in rest:
+            if word not in ("--entry", "--target", "--config"):
+                if word.startswith("--"):
+                    raise ValueError(f"unknown option {word}")
+                self.paths.append(word)
+                continue
+            value = next(rest, "")
+            if not value:
+                raise ValueError(f"{word} needs a value")
+            if word == "--config":
+                self.config = Path(value)
+            else:
+                setattr(self, word[2:], value)
+        if not self.entry:
+            raise ValueError("--entry is missing")
 
 
 def _exclusive(path: Path, content: str = "") -> bool:
@@ -185,7 +236,7 @@ def collect(
             with contextlib.suppress(OSError):
                 marker.unlink()
         if _stamp_of(item) < oldest:
-            log.warning("discarded %d path(s) left over from an earlier click", len(lines))
+            _log().warning("discarded %d path(s) left over from an earlier click", len(lines))
             continue
         for line in lines:
             if line:
@@ -328,19 +379,17 @@ def main(argv: list[str] | None = None) -> int:
 
         forget.run(argv[1], float(argv[2]))
         return 0
-    parser = argparse.ArgumentParser(prog="menuforge-launcher", description=__doc__)
-    parser.add_argument("--entry", required=True)
-    parser.add_argument("--target", default="files")
-    parser.add_argument("--config", type=Path, default=None)
-    parser.add_argument("paths", nargs="*")
-    args = parser.parse_args(argv)
-
+    if argv == ["--help"]:
+        if sys.stdout is not None:
+            print("menuforge-launcher --entry ID [--target WHERE] [--config FILE] [PATH ...]")
+        return 0
+    try:
+        args = _Arguments(argv)
+    except ValueError as exc:
+        if sys.stderr is not None:  # there is none when Explorer starts us
+            print(f"menuforge-launcher: {exc}", file=sys.stderr)
+        return 2
     state = paths.state_dir()
-    state.mkdir(parents=True, exist_ok=True)
-    _trim_log(state / "launcher.log")
-    handler = logging.FileHandler(state / "launcher.log", encoding="utf-8")
-    handler.setFormatter(logging.Formatter("%(asctime)s %(process)d %(levelname)s %(message)s"))
-    log.addHandler(handler)
     ui: LazyUI | None = None
 
     def show_error(title: str, text: str) -> None:
@@ -350,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
                 ui = make_ui()
             ui.message(title, text, error=True)
         except Exception:
-            log.exception("could not show the error dialog: %s", text)
+            _log().exception("could not show the error dialog: %s", text)
 
     try:
         from menuforge.config.model import load
@@ -362,7 +411,9 @@ def main(argv: list[str] | None = None) -> int:
             failure: list[MenuForgeError] = []
 
             def settle_time() -> float:
-                # Called by the leader only. A broken config must produce one dialog,
+                # Called by the leader only.
+                _open_log(state)
+                # A broken config must produce one dialog,
                 # not one per selected item, so the burst is still collected first.
                 try:
                     loaded.append(load(args.config))
@@ -401,19 +452,20 @@ def main(argv: list[str] | None = None) -> int:
             run_entry(config, entry, selection or [], ui)
             return 0
         except MenuForgeError as exc:
-            log.warning("%s: %s", args.entry, exc)
+            _log().warning("%s: %s", args.entry, exc)
             show_error("Error", str(exc))
             return 1
     except Exception as exc:
-        log.exception("launcher failed for entry %s", args.entry)
+        with contextlib.suppress(OSError):  # the dialog must come even if there can be no log
+            _open_log(state)
+        _log().exception("launcher failed for entry %s", args.entry)
         show_error("Unexpected error", f"{exc!r}\n\nDetails: {state / 'launcher.log'}")
         return 1
     finally:
         if ui is not None:
             with contextlib.suppress(Exception):
                 ui.close()
-        log.removeHandler(handler)
-        handler.close()
+        _close_log()
 
 
 if __name__ == "__main__":

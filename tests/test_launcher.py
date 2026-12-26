@@ -1,5 +1,7 @@
 """The Explorer launcher: option dialogs, preview flow, error handling."""
 
+import subprocess
+import sys
 import textwrap
 import time
 import tomllib
@@ -292,3 +294,24 @@ class TestMain:
         monkeypatch.setattr(launcher, "run_entry", lambda c, e, sel, u: seen.append(sel))
         launcher.main(["--config", str(config_file), "--entry", "mk", 'Q:"'])
         assert seen == [["Q:\\"]]
+
+
+class TestStartUp:
+    def test_follower_loads_little(self) -> None:
+        """Explorer starts one process per selected item, so each import counts."""
+        code = (
+            "import sys; import menuforge.shell.launcher as l; l._Arguments(['--entry', 'x']);"
+            "print([m for m in ('argparse', 'logging', 'tkinter', 'menuforge.config.model')"
+            " if m in sys.modules])"
+        )
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        assert done.stdout.strip() == "[]", done.stderr
+
+    def test_arguments(self) -> None:
+        args = launcher._Arguments(["--config", "c.toml", "--entry", "e", "C:\\a b", "-x"])
+        assert (args.entry, args.target, args.config) == ("e", "files", Path("c.toml"))
+        assert args.paths == ["C:\\a b", "-x"]
+
+    @pytest.mark.parametrize("argv", [[], ["--entry"], ["--entry", "e", "--other"]])
+    def test_wrong_arguments(self, argv: list[str]) -> None:
+        assert launcher.main(argv) == 2

@@ -84,6 +84,7 @@ On Windows 11 every step below starts with *Show more options* (or Shift+F10).
       Cancel: it works again. The same with the mouse.
 - [ ] **13d.** Right-click `source`, Access > **Block access**: the folder does not open. **Unblock
       access**: it does. **Take ownership**: after the administrator prompt a window lists `keep.txt`.
+      **Give ownership back** lists it again. Compare `icacls source /T` from before and after.
 - [ ] **13e.** Right-click a USB drive, Drive > **Change drive icon...**, `shell32.dll,43`: the icon
       changes (reopen the window). **Restore drive icon** brings the old one back.
 - [ ] **13f.** Save your work, close folder windows, then Windows > **Rebuild icon cache**: the

@@ -64,6 +64,7 @@ src/menuforge/
     cmdline.py           lines for cmd.exe in which data can never become a command
     programs.py          finds programs without looking in the current folder
     hotkey.py            "Ctrl+Alt+U" <-> the number a Windows shortcut stores
+    ownership.py         access rules as text, and the record that lets `take-ownership` undo
     recycling.py         what the Recycle Bin of a drive accepts (reads the registry, never writes)
     walk.py              os.scandir traversal, Matcher (glob include/exclude)
     parallel.py          pmap(): bounded, lazy thread-pool map
@@ -189,12 +190,13 @@ violates one is a bug even if tests pass.
     resolves it against the current config at click time, and refuses an entry that is
     switched off. Never derive ids from position.
 13. **Keep start-up cheap.** `commands/__init__.py` contains no imports. `shell/launcher.py`
-    imports Tk, config and command modules only after it has become the leader. Optional
+    imports Tk, logging, config and command modules only after it has become the leader. Optional
     and heavy modules are imported inside functions.
 14. **On-disk formats are versioned contracts**: the `MFENC1` encryption container, the
     `.mfsplit.json` manifest, the journal JSONL (`.live` while its run holds it open, and after
     a crash; `.jsonl` once finished), checksum lists (GNU `hash *name`), and
     registry backups (`backups/*.json`, `format: 1`), and
+    ownership records (`ownership/*.jsonl`, `menuforge_ownership: 1`, only ever added to),
     the entry on/off state (`<config>.state.json`: `{"disabled": [refs]}`, written only by
     `config enable|disable` and the settings window). The user's TOML is changed only by the
     settings window, only through `config/edit.py` and `config/entries.py`, and after

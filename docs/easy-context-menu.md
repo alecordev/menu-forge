@@ -115,7 +115,7 @@ when = { files = false, dirs = false, background = true, computer = true }
 |---|---|---|---|
 | Open Command Prompt Here | folders | Terminal here | `terminal` |
 | Windows PowerShell | folders | PowerShell here | `terminal --shell powershell` |
-| Take Ownership | both | Access > Take ownership | `take-ownership` |
+| Take Ownership | both | Access > Take ownership, Give ownership back | `take-ownership`, `take-ownership --restore` |
 | Block Access | both | Access > Block access, Unblock access | `block-access`, `block-access --unblock` |
 | Change Icon | folders | Folder > Change folder icon... | `change-icon` |
 | Copy Folder Contents List | folders | Copy as > Copy content | `copy-content` |

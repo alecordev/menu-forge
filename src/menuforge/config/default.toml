@@ -391,6 +391,12 @@ title = "Access"
   command = "take-ownership"
 
   [[menu.items]]
+  id = "restore-ownership"
+  title = "Give ownership back"
+  command = "take-ownership"
+  options = { restore = true }
+
+  [[menu.items]]
   id = "block-access"
   command = "block-access"
 

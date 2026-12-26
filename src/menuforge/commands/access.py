@@ -4,11 +4,12 @@ import dataclasses
 import os
 import sys
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 
 from menuforge.commands.launch import python_program, start, start_line
 from menuforge.commands.system import system_program, windows_folder
-from menuforge.core import cmdline, winapi
+from menuforge.core import cmdline, ownership, paths, winapi
 from menuforge.core.command import Accepts, Command
 from menuforge.core.context import Context, is_link_dir
 from menuforge.core.options import opt
@@ -26,9 +27,9 @@ def own_program() -> list[str]:
     return [python_program(), "-P", "-m", "menuforge"]
 
 
-def refuse_system_folders(command: str, paths: list[Path]) -> None:
+def refuse_system_folders(command: str, items: list[Path]) -> None:
     """Changing who may open these can leave Windows, or the user, locked out."""
-    for path in paths:
+    for path in items:
         if path.parent == path:
             raise CommandError(f"{command}: refusing to change a whole drive: {path}")
         if is_within(path, windows_folder()):
@@ -45,26 +46,31 @@ def _children(folder: Path) -> list[Path]:
 
 @dataclasses.dataclass(slots=True)
 class TakeOwnershipOptions:
+    restore: bool = opt(False, help="Give items back: the owner and access rules from before")
     account: str = opt("", help="SID of the new owner (default: you)")
     recursive: bool = opt(True, help="Also everything inside folders")
+    records: Path | None = opt(
+        None, help="Folder with what --restore needs (default: in MenuForge's state folder)"
+    )
 
 
 class TakeOwnership(Command):
     name = "take-ownership"
     title = "Take ownership"
-    description = "Become the owner of items and get full access to them (asks for elevation)."
+    description = (
+        "Get ownership of and full access to items (asks for elevation); --restore undoes."
+    )
     group = "Access"
     destructive = True
     Options = TakeOwnershipOptions
 
     @staticmethod
     def _inside(ctx: Context, folder: Path) -> Iterator[Path]:
-        """Everything in a folder. A sub-folder is listed only after it was handed out,
-        because until then we may not be allowed to look into it."""
+        """Everything in a folder, without following links."""
         try:
             found = _children(folder)
         except PermissionError as exc:
-            if ctx.dry_run:
+            if ctx.dry_run:  # only an administrator can look inside
                 ctx.report.info("take", folder, "and what is in it, which cannot be listed yet")
             else:
                 ctx.walk_error(str(folder), exc)
@@ -82,35 +88,84 @@ class TakeOwnership(Command):
     def run(self, ctx: Context, opts: TakeOwnershipOptions) -> None:
         items = ctx.top_level()
         refuse_system_folders(self.name, items)
+        folder = ctx.resolve(opts.records) if opts.records else paths.state_dir() / "ownership"
+        records = ownership.Records(folder)
         account = opts.account or winapi.user_sid()
-        if not ctx.confirm(f"Take ownership of {len(items)} item(s) and all that is in them?"):
+        known = records.under(items) if opts.restore else []
+        if opts.restore and not known:
+            for item in items:
+                ctx.report.skip("restore", item, "no earlier owner is recorded")
             return
-        if not ctx.dry_run and not winapi.is_admin():
-            self._elevate(ctx, items, account, opts.recursive)
+        question = (
+            f"Give {len(known)} item(s) their earlier owner and access rules back?"
+            if opts.restore
+            else f"Take ownership of {len(items)} item(s) and all that is in them?"
+        )
+        if not ctx.confirm(question):
             return
+        if not ctx.dry_run:
+            if not winapi.is_admin():
+                words = ["--account", account, "--records", str(folder)]
+                words.append("--recursive" if opts.recursive else "--no-recursive")
+                self._elevate(ctx, items, [*words, *(["--restore"] if opts.restore else [])])
+                return
+            winapi.enable_file_privileges()
+        try:
+            if opts.restore:
+                self._restore(ctx, records, known)
+            else:
+                self._take(ctx, records, items, account, opts.recursive)
+        finally:
+            records.close()
 
-        def take(path: Path) -> None:
-            ctx.fs.apply("take", path, lambda: winapi.take_ownership(str(path), account))
+    def _take(
+        self,
+        ctx: Context,
+        records: ownership.Records,
+        items: list[Path],
+        account: str,
+        recursive: bool,
+    ) -> None:
+        def change(path: Path) -> None:
+            before = winapi.get_security(str(path))
+            after = ownership.granted(before, account, folder=path.is_dir())
+            if after != before:
+                records.add(path, before)  # first: no record, no change
+                sddl, protected = ownership.writable(after)
+                winapi.set_security(str(path), sddl, protected=protected)
 
         for item in items:
             if item.is_symlink() or is_link_dir(item):
                 ctx.report.skip("take", item, "a link")
                 continue
-            take(item)
-            if opts.recursive and item.is_dir():
+            ctx.fs.apply("take", item, partial(change, item))
+            if recursive and item.is_dir():
                 for path in self._inside(ctx, item):
-                    take(path)
+                    ctx.fs.apply("take", path, partial(change, path))
 
-    def _elevate(self, ctx: Context, items: list[Path], account: str, recursive: bool) -> None:
-        """Do the same in an administrator window, which stays open to show the result."""
-        depth = "--recursive" if recursive else "--no-recursive"
-        words = [*own_program(), self.name, "--yes", "--account", account, depth]
+    @staticmethod
+    def _restore(ctx: Context, records: ownership.Records, known: list[tuple[Path, str]]) -> None:
+        def give_back(path: Path, before: str) -> None:
+            sddl, protected = ownership.writable(before)
+            winapi.set_security(str(path), sddl, protected=protected)
+            records.given_back(path)
+
+        for path, before in known:
+            if os.path.lexists(path):
+                ctx.fs.apply("restore", path, partial(give_back, path, before))
+            else:
+                ctx.report.skip("restore", path, "no longer exists")
+
+    def _elevate(self, ctx: Context, items: list[Path], options: list[str]) -> None:
+        """Do the same in an administrator window, which stays open to show the result.
+
+        The records folder is passed on: the administrator can be another account.
+        """
+        words = [*own_program(), self.name, "--yes", *options, *map(str, items)]
         ctx.fs.apply(
             "start",
             f"{len(items)} item(s)",
-            lambda: start_line(
-                cmdline.join([*words, *map(str, items)]), keep=True, admin=True, flags=_NEW_CONSOLE
-            ),
+            lambda: start_line(cmdline.join(words), keep=True, admin=True, flags=_NEW_CONSOLE),
             "in an administrator window, which shows the result",
         )
 

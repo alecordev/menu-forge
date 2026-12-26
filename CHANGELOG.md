@@ -9,6 +9,8 @@ may still change between minor versions; a change that needs action from you is 
   cache, show hidden files and extensions, clean the temporary folder, empty the Recycle Bin, free
   memory, clear print jobs, block the keyboard, copy the IP address, select all.
 - Access: take ownership, block access and block a program in the firewall, with the way back.
+  Owners and access rules are recorded before they change.
+- Selecting many files starts faster, and `clean-temp` opens only files that are old enough.
 - A menu on drives (terminal, cleanup, optimize, icon), and optionally on This PC (`computer`).
 - **Action:** a settings file you already have does not get the new entries by itself; see
   [docs/easy-context-menu.md](docs/easy-context-menu.md).

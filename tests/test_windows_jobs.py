@@ -17,7 +17,7 @@ import pytest
 
 from menuforge.commands import access, system
 from menuforge.config import model
-from menuforge.core import winapi
+from menuforge.core import ownership, paths, winapi
 from menuforge.core.options import schema
 from menuforge.errors import CommandError, ConfigError, OptionError
 from menuforge.shell import backup, explorer, launcher, menu, removal
@@ -268,6 +268,13 @@ class TestCleanTemp:
         run("clean-temp", [])
         assert not (temp / "link").exists() and (target / "keep.txt").exists()
 
+    def test_new_files_are_not_opened(self, run: Runner, temp: Path, record: Record) -> None:
+        calls = record(winapi, "is_in_use", False)
+        run("clean-temp", [], dry_run=True, hours=72)
+        assert calls == []
+        run("clean-temp", [], dry_run=True)
+        assert len(calls) == 4
+
     def test_asks(self, run: Runner, temp: Path) -> None:
         assert run("clean-temp", [], yes=False).report.unconfirmed
         assert (temp / "old.txt").exists()
@@ -356,42 +363,140 @@ class TestCopyIp:
 # ----------------------------------------------------------------- access
 
 
-class TestTakeOwnership:
-    def test_as_administrator(
-        self, run: Runner, tree: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        taken: list[Path] = []
+ME = "S-1-5-21-1-2-3-1001"
+BEFORE = "O:BAD:PAI(D;;FW;;;BG)(A;;FA;;;SY)(A;ID;FR;;;BU)"
 
-        def take(path: str, sid: str) -> None:
-            assert sid == "S-1-5-21-1"
+
+class TestRules:
+    def test_granted(self) -> None:
+        after = ownership.granted(BEFORE, ME, folder=False)
+        assert after == f"O:{ME}D:PAI(D;;FW;;;BG)(A;;FA;;;{ME})(A;;FA;;;SY)(A;ID;FR;;;BU)"
+        assert ownership.granted(after, ME, folder=False) == after, "nothing more to add"
+        assert f"(A;OICI;FA;;;{ME})" in ownership.granted(BEFORE, ME, folder=True)
+
+    def test_unusual_rules(self) -> None:
+        condition = '(XA;;FX;;;S-1-1-0;(@User.Title=="a) (b" && (Member_of {SID(BA)})))'
+        assert ownership.granted(f"O:SYD:{condition}", ME, folder=False).endswith(condition)
+        assert ownership.granted("O:SYD:", ME, folder=False) == f"O:{ME}D:(A;;FA;;;{ME})"
+        everybody = "D:NO_ACCESS_CONTROL"
+        assert ownership.granted(f"O:SY{everybody}", ME, folder=False) == f"O:{ME}{everybody}"
+        assert ownership.writable(f"O:SY{everybody}") == (f"O:SY{everybody}", False)
+        for text in ("", "D:(A;;FA;;;SY)", "O:SY", "nonsense"):
+            with pytest.raises(OSError, match="unknown kind"):
+                ownership.granted(text, ME, folder=False)
+
+    def test_writable(self) -> None:
+        assert ownership.writable("O:BAD:PAI(A;;FA;;;SY)") == ("O:BAD:PAIAR(A;;FA;;;SY)", True)
+        assert ownership.writable("O:BAD:AI(A;ID;FA;;;SY)") == ("O:BAD:AIAR(A;ID;FA;;;SY)", False)
+        assert ownership.writable("O:BAD:(A;;FA;;;SY)") == ("O:BAD:(A;;FA;;;SY)", False)
+
+
+class TestRecords:
+    def test_first_record_wins_until_given_back(self, tmp_path: Path) -> None:
+        folder, item, other = tmp_path / "records", tmp_path / "x", tmp_path / "xy"
+
+        def write(*steps: tuple[Path, str]) -> None:
+            records = ownership.Records(folder)
+            for path, sddl in steps:
+                records.add(path, sddl) if sddl else records.given_back(path)
+            records.close()
+
+        assert ownership.Records(folder).under([item]) == [] and not folder.exists()
+        write((item, "one"), (item / "in", "two"), (other, "three"))
+        write((item, "later"))
+        assert ownership.Records(folder).under([item]) == [(item, "one"), (item / "in", "two")]
+        write((item, ""))
+        assert ownership.Records(folder).under([item]) == [(item / "in", "two")]
+        write((item, "again"))
+        assert (item, "again") in ownership.Records(folder).under([tmp_path])
+
+    def test_interrupted_and_damaged(self, tmp_path: Path) -> None:
+        records = ownership.Records(tmp_path)
+        records.add(tmp_path / "x", "one")
+        records.close()
+        (file,) = tmp_path.glob("*.jsonl")
+        whole = file.read_bytes()
+        file.write_bytes(whole + b'{"path": "C:')
+        assert records.under([tmp_path]) == [(tmp_path / "x", "one")]
+        for bad in (b"{}\n", whole + b"nonsense\n", whole + b'{"path": "x"}\n', whole + b"3\n"):
+            file.write_bytes(bad)
+            with pytest.raises(CommandError, match="not a record"):
+                records.under([tmp_path])
+
+
+class TestTakeOwnership:
+    @pytest.fixture
+    def rules(self, monkeypatch: pytest.MonkeyPatch) -> dict[Path, str]:
+        """Pretend rules of files, for a pretend administrator. Real ones are never changed."""
+        rules: dict[Path, str] = {}
+
+        def write(path: str, sddl: str, *, protected: bool) -> None:
             if path.endswith("b.TXT"):
                 raise PermissionError(5, "Access is denied")
-            taken.append(Path(path))
+            assert protected
+            rules[Path(path)] = sddl.replace("AR(", "(", 1)
 
         monkeypatch.setattr(winapi, "is_admin", lambda: True)
-        monkeypatch.setattr(winapi, "take_ownership", take)
-        planned = run("take-ownership", [tree], dry_run=True, account="S-1-5-21-1").report
-        assert taken == [] and planned.counts == {"planned": 9}
-        report = run("take-ownership", [tree], account="S-1-5-21-1").report
-        assert report.counts == {"ok": 8, "error": 1}
-        assert taken[0] == tree and tree / "sub" / "deep" / "e.bin" in taken
-        taken.clear()
-        run("take-ownership", [tree], account="S-1-5-21-1", recursive=False)
-        assert taken == [tree]
+        monkeypatch.setattr(winapi, "enable_file_privileges", lambda: None)
+        monkeypatch.setattr(winapi, "get_security", lambda path: rules.get(Path(path), BEFORE))
+        monkeypatch.setattr(winapi, "set_security", write)
+        return rules
+
+    def test_take_and_give_back(self, run: Runner, tree: Path, rules: dict[Path, str]) -> None:
+        planned = run("take-ownership", [tree], dry_run=True, account=ME).report
+        assert rules == {} and planned.counts == {"planned": 9}
+        assert not (paths.state_dir() / "ownership").exists()
+        report = run("take-ownership", [tree], account=ME).report
+        assert report.counts == {"ok": 8, "error": 1} and len(rules) == 8
+        assert all(text.startswith(f"O:{ME}D:") for text in rules.values())
+        assert "OICI" in rules[tree] and "OICI" not in rules[tree / "a.txt"]
+
+        run("take-ownership", [tree], account="S-1-5-21-9")  # by somebody else after that
+        taken = dict(rules)
+        planned = run("take-ownership", [tree], dry_run=True, restore=True).report
+        assert rules == taken and planned.counts == {"planned": 9}
+        run("take-ownership", [tree / "sub"], restore=True)
+        assert rules[tree / "sub" / "d.txt"] == BEFORE and rules[tree / "a.txt"] != BEFORE
+        run("take-ownership", [tree], restore=True)
+        assert set(rules.values()) == {BEFORE}
+
+    def test_restore_leaves_nothing_to_restore(
+        self, run: Runner, tree: Path, rules: dict[Path, str]
+    ) -> None:
+        run("take-ownership", [tree / "sub"], account=ME)
+        (tree / "sub" / "d.txt").unlink()
+        report = run("take-ownership", [tree / "sub"], restore=True).report
+        assert report.counts == {"ok": 3, "skipped": 1}
+        report = run("take-ownership", [tree / "a.txt"], restore=True).report
+        assert "no earlier owner" in report.entries[0].detail and report.counts == {"skipped": 1}
+
+    def test_no_record_no_change(
+        self, run: Runner, tree: Path, rules: dict[Path, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def full(_self: Any, _path: Path, _sddl: str) -> None:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(ownership.Records, "add", full)
+        assert run("take-ownership", [tree / "a.txt"], account=ME).report.failed and rules == {}
+
+    def test_only_the_folder_and_only_once(
+        self, run: Runner, tree: Path, rules: dict[Path, str]
+    ) -> None:
+        for _ in range(2):
+            run("take-ownership", [tree], account=ME, recursive=False)
+        assert list(rules) == [tree]
+        assert len(list((paths.state_dir() / "ownership").iterdir())) == 1, "nothing new to record"
 
     def test_links_are_not_followed(
-        self, run: Runner, tree: Path, tmp_path: Path, record: Record,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:  # fmt: skip
+        self, run: Runner, tree: Path, tmp_path: Path, rules: dict[Path, str]
+    ) -> None:
         import _winapi
 
         other = tmp_path / "other"
         other.mkdir()
         _winapi.CreateJunction(str(other), str(tree / "empty" / "link"))
-        monkeypatch.setattr(winapi, "is_admin", lambda: True)
-        calls = record(winapi, "take_ownership")
-        run("take-ownership", [tree / "empty"])
-        assert [Path(call[1]).name for call in calls] == ["empty"]
+        run("take-ownership", [tree / "empty"], account=ME)
+        assert list(rules) == [tree / "empty"]
         for command in ("take-ownership", "block-access"):
             report = run(command, [tree / "empty" / "link"]).report
             assert report.counts == {"skipped": 1}
@@ -407,16 +512,15 @@ class TestTakeOwnership:
         run("take-ownership", [odd, tree / "sub"])
         ((_name, line, options),) = calls
         assert options["admin"] and options["keep"] and " --yes --account S-1-5-" in line
+        assert "--records" in line and "--restore" not in line
         assert '^%"x"^%' in line, "a file name stays data"
 
     def test_folder_that_cannot_be_listed(
-        self, run: Runner, tree: Path, record: Record, monkeypatch: pytest.MonkeyPatch
+        self, run: Runner, tree: Path, rules: dict[Path, str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         def closed(folder: Path) -> list[Path]:
             raise PermissionError(13, "Access is denied")
 
-        monkeypatch.setattr(winapi, "is_admin", lambda: True)
-        record(winapi, "take_ownership")
         monkeypatch.setattr(access, "_children", closed)
         planned = run("take-ownership", [tree], dry_run=True).report
         assert "cannot be listed yet" in planned.entries[-1].detail and not planned.failed
@@ -620,6 +724,16 @@ def test_no_submenu_is_longer_than_explorer_shows() -> None:
     for top in (*config.menu, *config.quick):
         for entry in top.walk():
             assert len([item for item in entry.items if not item.separator]) <= 16, entry.title
+
+
+def test_rules_of_a_real_file_can_be_read(tmp_path: Path) -> None:
+    for path in (tmp_path, tmp_path / "f.txt"):
+        if path != tmp_path:
+            path.write_bytes(b"x")
+        text = winapi.get_security(str(path))
+        assert ownership.granted(text, ME, folder=path.is_dir()).startswith(f"O:{ME}D:")
+    with pytest.raises(OSError):
+        winapi.get_security(str(tmp_path / "missing"))
 
 
 def test_calls_that_only_read(tmp_path: Path) -> None:

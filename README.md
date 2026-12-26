@@ -118,7 +118,7 @@ that needed `--yes` in a script, `130` cancelled (also when you answer a questio
 | | `regsvr` | Register/unregister a COM library |
 | | `exec` | Run any program on the selection (custom commands) |
 | | `mail` | New e-mail draft with the selection attached |
-| Access | `take-ownership` | Become the owner of items, with full access (asks for administrator rights) |
+| Access | `take-ownership` | Become the owner of items, with full access; `--restore` gives them back (administrator rights) |
 | | `block-access` | Stop everybody, you included, from opening items; `--unblock` allows it again |
 | | `firewall-block` | Keep a program off the network with Windows Firewall; `--unblock` (administrator rights) |
 | Windows | `windows-tool` | Open Task Manager, Services, Device Manager and 12 more: `--tool` |
@@ -166,6 +166,10 @@ Easy Context Menu.
 - `take-ownership` and `block-access` refuse whole drives, Windows, your user folder and what
   contains them, and do not follow links. `block-access --unblock` removes every rule that denies
   *Everyone* access to the item, not only MenuForge's.
+- `take-ownership` records the owner and access rules of each item before it changes them, in the
+  `ownership` folder of the state folder. `--restore` (**Give ownership back**) puts exactly those
+  back, for the items you select and what is in them. It goes by path: an item that was moved or
+  renamed since is not found, and files made in the meantime are left as they are.
 - `copy-ip --public` is the only command that uses the internet: one request to
   `checkip.amazonaws.com`, or the service in `--url`.
 - A folder selected together with items inside it is handled once.
@@ -480,7 +484,7 @@ undone either.
 These commands change more than your own settings, on your explicit request, and are not covered by
 `uninstall` or `shell restore`: `regsvr` (reverse it with `--unregister`), `delete-locked
 --on-reboot` (MenuForge cannot cancel a scheduled deletion), `firewall-block` and `block-access`
-(reverse them with `--unblock`) and `take-ownership` (the previous owner is not recorded). All but
+(reverse them with `--unblock`) and `take-ownership` (`--restore`). All but
 `block-access` ask for administrator rights.
 
 ## Checking that all is well
@@ -553,7 +557,7 @@ Plugins are ordinary Python code running with your privileges: only load ones yo
 | | Default | Override |
 |---|---|---|
 | Config | `%APPDATA%\menuforge\menuforge.toml` | `MENUFORGE_CONFIG_DIR`, `--config` |
-| State (undo journal, registry backups, log) | `%LOCALAPPDATA%\menuforge` | `MENUFORGE_STATE_DIR` |
+| State (undo journal, registry backups, earlier owners, log) | `%LOCALAPPDATA%\menuforge` | `MENUFORGE_STATE_DIR` |
 | Portable mode | | `MENUFORGE_HOME` holds both |
 
 ## Limitations

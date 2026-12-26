@@ -15,7 +15,7 @@ from pathlib import Path
 from menuforge.commands.generate import Quick
 from menuforge.commands.launch import start, start_line
 from menuforge.core import cmdline, winapi
-from menuforge.core.context import Context, is_link_dir
+from menuforge.core.context import Context
 from menuforge.core.options import NoOptions, opt
 from menuforge.core.util import human_size, is_within
 from menuforge.errors import CommandError, OptionError
@@ -285,27 +285,28 @@ class CleanTemp(WindowsJob):
         return folder
 
     @staticmethod
-    def _newest(item: Path) -> tuple[float, int]:
-        """(time of the newest thing in it, bytes). Raises OSError if any of it is in use."""
+    def _unused(item: os.DirEntry[str], limit: float) -> int | None:
+        """Bytes in it, or None if any of it is newer than ``limit`` or in use.
 
-        def when(info: os.stat_result) -> float:
+        The age comes with the folder listing; whether a file is in use takes a call for each.
+        So that is asked last, and only for what is old enough.
+        """
+        files, size, todo = [], 0, [item]
+        while todo:
+            entry = todo.pop()
+            info = entry.stat(follow_symlinks=False)
             # An extracted file keeps its old modified time; its creation time is recent.
-            return max(info.st_mtime, getattr(info, "st_birthtime", info.st_ctime))
-
-        info = item.stat(follow_symlinks=False)
-        newest, size = when(info), 0
-        if is_link_dir(item):
-            return newest, 0
-        if not item.is_dir():
-            if winapi.is_in_use(str(item)):
-                raise PermissionError(13, "in use")
-            return newest, info.st_size
-        with os.scandir(item) as entries:
-            children = [Path(entry.path) for entry in entries]
-        for child in children:
-            other, more = CleanTemp._newest(child)
-            newest, size = max(newest, other), size + more
-        return newest, size
+            if max(info.st_mtime, getattr(info, "st_birthtime", info.st_ctime)) > limit:
+                return None
+            if entry.is_symlink() or entry.is_junction():
+                continue  # only the link itself is deleted
+            if entry.is_dir(follow_symlinks=False):
+                with os.scandir(entry.path) as children:
+                    todo.extend(children)
+            else:
+                files.append(entry.path)
+                size += info.st_size
+        return None if any(map(winapi.is_in_use, files)) else size
 
     def run(self, ctx: Context, opts: CleanTempOptions) -> None:
         if opts.hours < 1:
@@ -315,18 +316,19 @@ class CleanTemp(WindowsJob):
             return
         limit = _now() - opts.hours * 3600
         kept = freed = 0
-        for item in sorted(folder.iterdir()):
+        with os.scandir(folder) as entries:
+            items = sorted(entries, key=lambda entry: entry.name.lower())
+        for item in items:
             ctx.check_cancel()
             # A folder goes as a whole or not at all: part of what a running program
             # unpacked there may look unused.
             try:
-                newest, size = self._newest(item)
+                size = self._unused(item, limit)
             except OSError:
+                size = None  # gone meanwhile, or not ours to read
+            if size is None:
                 kept += 1
-                continue
-            if newest > limit:
-                kept += 1
-            elif ctx.fs.delete(item):
+            elif ctx.fs.delete(Path(item.path)):
                 freed += size
         ctx.report.data.update({"bytes": freed, "kept": kept})
         done = "to delete" if ctx.dry_run else "deleted"

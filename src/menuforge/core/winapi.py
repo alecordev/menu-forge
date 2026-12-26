@@ -941,25 +941,6 @@ class _TOKEN_PRIVILEGES(ctypes.Structure):
     _fields_ = (("Count", wt.DWORD), ("Privilege", _LUID_AND_ATTRIBUTES))
 
 
-class _TRUSTEE(ctypes.Structure):
-    _fields_ = (
-        ("pMultipleTrustee", ctypes.c_void_p),
-        ("MultipleTrusteeOperation", ctypes.c_int),
-        ("TrusteeForm", ctypes.c_int),
-        ("TrusteeType", ctypes.c_int),
-        ("ptstrName", ctypes.c_void_p),
-    )
-
-
-class _EXPLICIT_ACCESS(ctypes.Structure):
-    _fields_ = (
-        ("grfAccessPermissions", wt.DWORD),
-        ("grfAccessMode", ctypes.c_int),
-        ("grfInheritance", wt.DWORD),
-        ("Trustee", _TRUSTEE),
-    )
-
-
 def _open_token(access: int) -> int:
     kernel32, advapi32 = _dll("kernel32"), _dll("advapi32")
     kernel32.GetCurrentProcess.restype = wt.HANDLE
@@ -1016,60 +997,83 @@ def user_sid() -> str:
         close_handle(token)
 
 
-def take_ownership(path: str, sid: str) -> None:
-    """Make the account ``sid`` the owner of one item, with full access to it.
-
-    Needs administrator rights. Does not follow the item's contents.
-    """
-    advapi32, kernel32 = _dll("advapi32"), _dll("kernel32")
-    pointer = ctypes.POINTER(ctypes.c_void_p)
-    advapi32.ConvertStringSidToSidW.argtypes = [wt.LPCWSTR, pointer]
-    advapi32.GetNamedSecurityInfoW.argtypes = [
-        wt.LPCWSTR, ctypes.c_int, wt.DWORD, pointer, pointer, pointer, pointer, pointer,
-    ]  # fmt: skip
-    advapi32.GetNamedSecurityInfoW.restype = wt.DWORD
-    advapi32.SetNamedSecurityInfoW.argtypes = [
-        wt.LPCWSTR, ctypes.c_int, wt.DWORD,
-        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
-    ]  # fmt: skip
-    advapi32.SetNamedSecurityInfoW.restype = wt.DWORD
-    advapi32.SetEntriesInAclW.argtypes = [
-        wt.ULONG, ctypes.POINTER(_EXPLICIT_ACCESS), ctypes.c_void_p, pointer,
-    ]  # fmt: skip
-    advapi32.SetEntriesInAclW.restype = wt.DWORD
-    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
-    for privilege in ("SeTakeOwnershipPrivilege", "SeRestorePrivilege"):
+def enable_file_privileges() -> None:
+    """Let this process read and set the rules of files that shut it out, and list folders
+    that do. Needs administrator rights."""
+    for privilege in ("SeBackupPrivilege", "SeRestorePrivilege"):
         _enable_privilege(privilege)
 
-    def check(code: int) -> None:
-        if code:
-            raise OSError(code, ctypes.FormatError(code).strip())  # type: ignore[attr-defined,unused-ignore]
 
-    file_object, owner_info, dacl_info = 1, 0x1, 0x4
-    user, admins = ctypes.c_void_p(), ctypes.c_void_p()
-    dacl, new, descriptor = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+_OWNER_AND_DACL = 0x1 | 0x4
+
+
+def _open_rules(path: str, access: int) -> int:
+    kernel32 = _dll("kernel32")
+    kernel32.CreateFileW.argtypes = [
+        wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p, wt.DWORD, wt.DWORD, wt.HANDLE,
+    ]  # fmt: skip
+    kernel32.CreateFileW.restype = wt.HANDLE
+    # Share all, OPEN_EXISTING. FILE_FLAG_BACKUP_SEMANTICS is what makes the privileges count
+    # (and opens folders); FILE_FLAG_OPEN_REPARSE_POINT opens a link and not its target.
+    handle = kernel32.CreateFileW(path, access, 0x7, None, 3, 0x02200000, None)
+    if handle in (None, wt.HANDLE(-1).value):
+        raise _last_error(path)
+    return int(handle)
+
+
+def get_security(path: str) -> str:
+    """Owner and access rules of one item, as SDDL text."""
+    advapi32, kernel32 = _dll("advapi32"), _dll("kernel32")
+    pointer = ctypes.POINTER(ctypes.c_void_p)
+    advapi32.GetSecurityInfo.argtypes = [
+        wt.HANDLE, ctypes.c_int, wt.DWORD, pointer, pointer, pointer, pointer, pointer,
+    ]  # fmt: skip
+    advapi32.GetSecurityInfo.restype = wt.DWORD
+    advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [
+        ctypes.c_void_p, wt.DWORD, wt.DWORD, pointer, ctypes.c_void_p,
+    ]  # fmt: skip
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    descriptor, text = ctypes.c_void_p(), ctypes.c_void_p()
+    handle = _open_rules(path, 0x20000)  # READ_CONTROL
     try:
-        for text, target in ((sid, user), ("S-1-5-32-544", admins)):
-            if not advapi32.ConvertStringSidToSidW(text, ctypes.byref(target)):
-                raise _last_error(text)
-        # First the Administrators group, which we are in: the administrator who answered the
-        # prompt can be another account than ``sid``, and only an owner may change the rules.
-        check(
-            advapi32.SetNamedSecurityInfoW(path, file_object, owner_info, admins, None, None, None)
+        code = advapi32.GetSecurityInfo(
+            handle, 1, _OWNER_AND_DACL, None, None, None, None, ctypes.byref(descriptor)
         )
-        check(
-            advapi32.GetNamedSecurityInfoW(
-                path, file_object, dacl_info, None, None,
-                ctypes.byref(dacl), None, ctypes.byref(descriptor),
-            )
-        )  # fmt: skip
-        inherit = 0x3 if os.path.isdir(path) else 0  # to the files and folders in it
-        trustee = _TRUSTEE(None, 0, 0, 0, user.value)  # TRUSTEE_IS_SID
-        grant = _EXPLICIT_ACCESS(0x1F01FF, 1, inherit, trustee)  # FILE_ALL_ACCESS, GRANT_ACCESS
-        check(advapi32.SetEntriesInAclW(1, ctypes.byref(grant), dacl, ctypes.byref(new)))
-        check(advapi32.SetNamedSecurityInfoW(path, file_object, dacl_info, None, None, new, None))
-        check(advapi32.SetNamedSecurityInfoW(path, file_object, owner_info, user, None, None, None))
+        if code:
+            raise OSError(code, "cannot read the access rules")
+        if not advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor, 1, _OWNER_AND_DACL, ctypes.byref(text), None
+        ):
+            raise _last_error("access rules")
+        return ctypes.wstring_at(text.value or 0)
     finally:
-        for memory in (user, admins, new, descriptor):
+        close_handle(handle)
+        for memory in (descriptor, text):
             if memory:
                 kernel32.LocalFree(memory)
+
+
+def set_security(path: str, sddl: str, *, protected: bool) -> None:
+    """Set owner and access rules of one item. What is in a folder is not touched.
+
+    Take ``sddl`` and ``protected`` from ``ownership.writable``.
+    """
+    advapi32, kernel32 = _dll("advapi32"), _dll("kernel32")
+    convert = advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW
+    convert.argtypes = [wt.LPCWSTR, wt.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    advapi32.SetKernelObjectSecurity.argtypes = [wt.HANDLE, wt.DWORD, ctypes.c_void_p]
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    descriptor = ctypes.c_void_p()
+    if not convert(sddl, 1, ctypes.byref(descriptor), None):
+        raise _last_error("access rules")
+    try:
+        handle = _open_rules(path, 0x40000 | 0x80000)  # WRITE_DAC | WRITE_OWNER
+        try:
+            # PROTECTED_ or UNPROTECTED_DACL_SECURITY_INFORMATION
+            what = _OWNER_AND_DACL | (0x80000000 if protected else 0x20000000)
+            if not advapi32.SetKernelObjectSecurity(handle, what, descriptor):
+                raise _last_error(path)
+        finally:
+            close_handle(handle)
+    finally:
+        kernel32.LocalFree(descriptor)

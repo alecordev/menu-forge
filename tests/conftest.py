@@ -24,7 +24,7 @@ from menuforge.ui.prompt import NullPrompter
 _DESKTOP = (
     "shell_open", "lock_workstation", "disconnect_session", "suspend", "quit_explorer",
     "refresh_explorer", "empty_recycle_bin", "trim_memory", "select_all_in_explorer",
-    "block_input", "take_ownership",
+    "block_input", "enable_file_privileges", "set_security",
 )  # fmt: skip
 
 

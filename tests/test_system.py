@@ -2,7 +2,7 @@
 
 They are excluded from the default run because they briefly open windows, use
 the real clipboard (text is restored), write a scratch key under HKCU\\Software,
-and put four small files in the Recycle Bin.
+put four small files in the Recycle Bin, and change the access rules of files of their own.
 """
 
 import os
@@ -17,6 +17,9 @@ from menuforge.core.context import Report
 from menuforge.core.options import schema
 
 pytestmark = [pytest.mark.system, pytest.mark.skipif(os.name != "nt", reason="Windows only")]
+
+# conftest.py makes this fail in every test. The one that is about it uses it on its own files.
+_set_security = winapi.set_security
 
 
 def test_clipboard_roundtrip() -> None:
@@ -42,6 +45,21 @@ def test_recycle(tmp_path: Path) -> None:
     assert not any(path.exists() for path in several)
     with pytest.raises(OSError):
         winapi.recycle(str(tmp_path / "does-not-exist.txt"))
+
+
+def test_access_rules_go_back_exactly(tmp_path: Path) -> None:
+    """On files of our own, which needs no administrator."""
+    from menuforge.core import ownership
+
+    (tmp_path / "folder").mkdir()
+    (tmp_path / "folder" / "f.txt").write_text("x")
+    for path in (tmp_path / "folder" / "f.txt", tmp_path / "folder"):
+        before = winapi.get_security(str(path))
+        plain = ownership.granted(before, winapi.user_sid(), folder=path.is_dir())
+        for wanted in (plain, plain.replace("D:", "D:P", 1), before):
+            text, protected = ownership.writable(wanted)
+            _set_security(str(path), text, protected=protected)
+            assert winapi.get_security(str(path)) == wanted
 
 
 def test_real_registry_backend() -> None:
