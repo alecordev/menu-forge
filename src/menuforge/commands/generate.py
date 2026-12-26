@@ -114,6 +114,36 @@ class Secret(Generate):
 
 
 @dataclasses.dataclass(slots=True)
+class TokenHexOptions:
+    bytes: int | None = opt(
+        None, help="Random bytes, 1 to 1024; each makes 2 characters (default: the setting)"
+    )
+
+
+class TokenHex(Generate):
+    """Python's ``secrets.token_hex(n)``. Unlike ``secret`` it may be short, for a suffix or an id,
+    but nobody knows what it is used for, so it is handled as a secret all the same."""
+
+    name = "token-hex"
+    title = "Token (hex)"
+    description = "Copy random hex digits, 8 bytes unless set otherwise; they are not shown."
+    private = True
+    Options = TokenHexOptions
+
+    def run(self, ctx: Context, opts: TokenHexOptions) -> None:
+        if opts.bytes is None:
+            opts = TokenHexOptions(ctx.settings.token_bytes)
+        super().run(ctx, opts)
+
+    def validate(self, opts: TokenHexOptions) -> None:
+        if opts.bytes is None or not 1 <= opts.bytes <= 1024:
+            raise OptionError("token-hex: bytes must be between 1 and 1024")
+
+    def make(self, opts: TokenHexOptions) -> str:
+        return secrets.token_hex(opts.bytes)
+
+
+@dataclasses.dataclass(slots=True)
 class PasswordOptions:
     length: int = opt(20, help="Number of characters, 12 to 256")
     symbols: bool = opt(True, help=f"Also use symbols ({_SYMBOLS})")

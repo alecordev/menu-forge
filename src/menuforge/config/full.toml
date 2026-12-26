@@ -37,6 +37,7 @@ journal_keep = 50
 plugin_paths = []         # folders or .py files with extra commands
 terminal = "cmd"          # cmd | powershell | pwsh | wt | auto (the newest one installed)
 clear_secrets_after = 60  # seconds until a copied secret or password is cleared; 0 = never
+token_bytes = 8           # random bytes in "Token (hex)" (token-hex); 8 makes 16 characters
 
 # ------------------------------------------------------- keyboard shortcuts
 #
@@ -567,6 +568,12 @@ id = "secret-url"
 title = "Secret (URL-safe)"
 command = "secret"
 options = { format = "url" }
+
+# Python's secrets.token_hex(n). n is token_bytes in [settings]; for another length beside it:
+#   options = { bytes = 16 }
+[[quick]]
+id = "token-hex"
+command = "token-hex"
 
 [[quick]]
 id = "password"

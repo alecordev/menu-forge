@@ -14,6 +14,9 @@ may still change between minor versions; a change that needs action from you is 
 - A menu on drives (terminal, cleanup, optimize, icon), and optionally on This PC (`computer`).
 - The default menu is short now. The menu with every command, and with examples of your own entries,
   is `config init --full`; both are in [docs/menus.md](docs/menus.md).
+- *Show full menu* and *Show short menu* in the settings window, which keep your own entries.
+- `token-hex`: copy random hex digits like Python's `secrets.token_hex(n)`. The length is
+  `token_bytes` in the settings, 8 by default.
 - **Action:** if you use MenuForge without a settings file, run `menuforge config init --full` to keep
   the menu you have, or `menuforge shell install` to get the short one. Until then, entries that are
   no longer in the menu only show a message.

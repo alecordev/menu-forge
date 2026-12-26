@@ -46,6 +46,7 @@ BUILTINS: dict[str, str] = {
     # generate (the Quick menu)
     "uuid": "menuforge.commands.generate:Uuid",
     "secret": "menuforge.commands.generate:Secret",
+    "token-hex": "menuforge.commands.generate:TokenHex",
     "password": "menuforge.commands.generate:Password",
     "timestamp": "menuforge.commands.generate:Timestamp",
     "clip-convert": "menuforge.commands.convert_text:ConvertText",

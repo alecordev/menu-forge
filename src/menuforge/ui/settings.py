@@ -13,7 +13,7 @@ from menuforge.core import hotkey
 from menuforge.core.options import OptionSpec, build, schema
 from menuforge.core.registry import registry
 from menuforge.errors import MenuForgeError, OptionError
-from menuforge.shell import control, custom, hotkeys, share
+from menuforge.shell import control, custom, hotkeys, presets, share
 from menuforge.shell.registry import RegistryBackend
 from menuforge.ui.dialogs import PlaceWindow, ReviewWindow
 from menuforge.ui.entry import EntryWindow
@@ -34,6 +34,7 @@ _LABELS = {
     "journal_keep": "Undo steps to keep",
     "plugin_paths": "Plugins (separate with ;)",
     "clear_secrets_after": "Clear secrets after (s)",
+    "token_bytes": "Token length (bytes)",
 }
 
 
@@ -124,6 +125,10 @@ class SettingsWindow:
                 ("line", "Add line", self.add_line),
                 ("import", "Import...", self.import_file),
                 ("export", "Export...", self.export_file),
+            ),
+            (
+                ("full", "Show full menu", lambda: self.use_menu(full=True)),
+                ("short", "Show short menu", lambda: self.use_menu(full=False)),
             ),
         )
         for at, row in enumerate(rows, start=2):
@@ -464,6 +469,24 @@ class SettingsWindow:
             self._fill_tree(next(found))
 
         self.dialog = PlaceWindow(self.window, places, done)
+
+    def use_menu(self, *, full: bool) -> None:
+        """Show one of the two menus that come with MenuForge, and the user's own entries."""
+        before = len(self._rows)
+        try:
+            if full:
+                self._change(presets.with_full_menu(self._draft, self._state.path), None)
+            self._shown = presets.ticks(self._config, self._shown, full=full)
+        except MenuForgeError as exc:
+            self._error(str(exc))
+            return
+        self._refresh()
+        if full:
+            added = len(self._rows) - before
+            done = f"The full menu is ticked{', with new entries' if added else ''}."
+        else:
+            done = "Only the short menu and your own entries are ticked."
+        self.status.set(f"{done} Save to use it.")
 
     def export_file(self) -> None:
         try:

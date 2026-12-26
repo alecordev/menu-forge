@@ -110,6 +110,8 @@ After the trial, because saving in this window changes the menu for real (and he
       folder. Untick the entry, *Save*: gone from the menu, still in the window. *Delete* it.
 - [ ] **17b.** *Add...*, command `notepad {paths}`, *Test...*: choose a text file, and the full
       path of Notepad is shown. *Run it for real* opens the file. Cancel the entry.
+- [ ] **17b2.** *Show full menu*, *Save*: right-click empty space, **MenuForge Quick** > **Token
+      (hex)**, paste: 16 characters. *Show short menu*, *Save*: it is gone from the menu again.
 - [ ] **17c.** *Undo last save...*: the menu goes back to how it was before the last save. Press it
       again: the newer one is back.
 - [ ] **18.** Untick both again and *Save*. The menus are gone, Ctrl+Alt+U does nothing, and

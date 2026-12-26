@@ -43,6 +43,7 @@ class Settings:
     clear_secrets_after: int = opt(
         60, help="Seconds until a copied secret or password is cleared (0 = never)"
     )
+    token_bytes: int = opt(8, help="Random bytes in 'Token (hex)'; 8 makes 16 characters")
 
 
 @dataclasses.dataclass(slots=True)
@@ -237,6 +238,7 @@ def parse(data: Mapping[str, Any], source: Path | None = None) -> Config:
         ("debounce_ms", 0, 10_000),
         ("journal_keep", 1, 100_000),
         ("clear_secrets_after", 0, 3600),
+        ("token_bytes", 1, 1024),
     ):
         if not low <= getattr(settings, name) <= high:
             raise ConfigError(f"settings.{name}: must be between {low} and {high}")

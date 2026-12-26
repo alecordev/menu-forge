@@ -30,7 +30,8 @@ menuforge shell install
 menuforge config disable "@examples" "@power"      # hide what you do not need, then install again
 ```
 
-`menuforge settings` does the hiding with ticks.
+`menuforge settings` does the hiding with ticks. It also has the buttons **Show full menu** and
+**Show short menu**, which keep your own entries.
 
 ## Take only some of it
 
@@ -177,6 +178,7 @@ MenuForge Quick
   UUID
   Secret (hex)
   Secret (URL-safe)
+  Token (hex)
   Password
   Timestamp
   Convert copied text >

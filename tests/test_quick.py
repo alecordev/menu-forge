@@ -25,7 +25,7 @@ from tests.conftest import Runner, full_config
 from tests.fakes import FakeUI
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
-PRIVATE = [("secret", {}), ("secret", {"format": "url"}), ("password", {})]
+PRIVATE = [("secret", {}), ("secret", {"format": "url"}), ("token-hex", {}), ("password", {})]
 
 
 # ----------------------------------------------------------------- commands
@@ -53,6 +53,32 @@ class TestCommands:
         run("secret", [], bytes=64)
         assert len(run.clipboard.text) == 128
 
+    def test_token_hex(self, run: Runner) -> None:
+        run("token-hex", [])
+        assert re.fullmatch(r"[0-9a-f]{16}", run.clipboard.text), "8 bytes unless set otherwise"
+        run.settings.token_bytes = 12
+        run("token-hex", [])
+        assert len(run.clipboard.text) == 24
+        run("token-hex", [], bytes=1)
+        assert len(run.clipboard.text) == 2, "an entry's own length wins"
+        for wrong in (0, 1025):
+            with pytest.raises(ConfigError, match="token_bytes"):
+                model.parse({"settings": {"token_bytes": wrong}})
+
+    def test_token_hex_takes_its_length_from_the_file(
+        self, tree: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        text = model.default_text(full=True).replace("token_bytes = 8", "token_bytes = 20")
+        paths.config_path().write_text(text, "utf-8")
+        clipboard, ui = MemoryClipboard(), FakeUI()
+        monkeypatch.setattr(
+            context.SystemClipboard, "set_secret", lambda _s, t: clipboard.set_secret(t)
+        )
+        monkeypatch.setattr(launcher, "make_ui", lambda: ui)
+        argv = ["--entry", "token-hex", "--target", "background", str(tree)]
+        assert launcher.main(argv) == 0 and len(clipboard.text) == 40
+        assert ui.messages == [] and ui.form_calls == []
+
     def test_password_has_every_kind_of_character(self, run: Runner) -> None:
         kinds = (string.ascii_lowercase, string.ascii_uppercase, string.digits, generate._SYMBOLS)
         for _ in range(50):
@@ -67,6 +93,8 @@ class TestCommands:
         [
             ("secret", {"bytes": 15}),
             ("secret", {"bytes": 1025}),
+            ("token-hex", {"bytes": 0}),
+            ("token-hex", {"bytes": 1025}),
             ("password", {"length": 11}),
             ("password", {"length": 257}),
         ],
@@ -89,7 +117,7 @@ class TestCommands:
         assert ctx.report.counts["ok"] == 2, "copied, and will be cleared"
         assert run.clipboard.forgets == [("token", 60)]
 
-    @pytest.mark.parametrize("command", ["uuid", "timestamp", "secret", "password"])
+    @pytest.mark.parametrize("command", ["uuid", "timestamp", "secret", "token-hex", "password"])
     def test_dry_run(self, run: Runner, command: str) -> None:
         run.clipboard.text = "mine"
         ctx = run(command, [], dry_run=True)
@@ -146,14 +174,16 @@ class TestMenu:
         assert plan[self.ROOT]["MUIVerb"] == "MenuForge Quick"
         titles = [v["MUIVerb"] for k, v in plan.items() if k.startswith(f"{self.ROOT}\\shell\\")
                   and "MUIVerb" in v]  # fmt: skip
-        assert titles[:5] == ["UUID", "Secret (hex)", "Secret (URL-safe)", "Password", "Timestamp"]
+        assert titles[:6] == [
+            *("UUID", "Secret (hex)", "Secret (URL-safe)", "Token (hex)", "Password", "Timestamp")
+        ]
         tops = [entry for entry in full_config().quick if not entry.separator]
         at = next(i for i, entry in enumerate(tops) if entry.id == "windows")
         assert [e.id for e in tops[at:]] == [
             *("windows", "windows-tools", "power", "select-all", "settings")
         ]
         rest = [e for top in tops[at:] for e in top.walk()]
-        assert titles[5:] == [
+        assert titles[6:] == [
             "Convert copied text",
             *("Format JSON", "Minify JSON", "Base64 encode", "Base64 decode"),
             *("URL encode", "URL decode", "Remove formatting", "SHA-256 of the text"),

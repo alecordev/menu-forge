@@ -103,6 +103,7 @@ that needed `--yes` in a script, `130` cancelled (also when you answer a questio
 | | `clip-append` / `clip-save` | Append the clipboard to a file / save it as a new file |
 | Quick | `uuid` | Copy a new random UUID (version 4) |
 | | `secret` | Copy a random secret: 32 bytes as hex, or `--format url`; `--bytes` 16 to 1024 |
+| | `token-hex` | Copy random hex digits, like Python's `secrets.token_hex(n)`: 8 bytes, or `token_bytes` in the settings; `--bytes` 1 to 1024 |
 | | `password` | Copy a random password: 20 characters; `--length` 12 to 256, `--no-symbols` |
 | | `timestamp` | Copy the current UTC time, e.g. `2026-12-22T11:22:35Z` |
 | | `clip-convert` | Replace the copied text: `--to json-format`, `json-minify`, `base64-encode`, `base64-decode`, `url-encode`, `url-decode`, `plain` (no formatting) or `sha256` |
@@ -221,6 +222,10 @@ Windows; pressing it again returns. `menuforge config restore` does the same for
 **Untick an entry to hide it and keep it**: it stays in the list with all its options, and ticking
 it brings it back. *Delete* removes it from the file.
 
+**Show full menu** and **Show short menu** switch between the [two menus](docs/menus.md) that come
+with MenuForge. The full one adds the entries your file lacks and ticks them all; the short one
+only unticks the rest. Your own entries stay as they are, and nothing changes until you press *Save*.
+
 **Add...** makes a new entry in either menu, in a submenu (also a new one) or in "Send to". It runs
 any program or command, typed as one line, or one of MenuForge's own commands with options you set:
 
@@ -330,7 +335,12 @@ when = { files = true, dirs = true, background = true }   # also when a file is 
 without a `[[quick]]` section has no second menu; `menuforge config default` prints the section
 to copy.
 
-Secrets and passwords are never shown, reported or logged, and are marked so that Windows keeps
+**Token (hex)**, in the full menu, copies what Python's `secrets.token_hex(n)` gives. `n` is
+`token_bytes` in `[settings]` (*Token length* on the *General* tab): 8, which makes 16 characters.
+That is fine for a name or a suffix; for keys use **Secret**, which has at least 16 bytes. An entry
+with a length of its own: `options = { bytes = 16 }`.
+
+Secrets, tokens and passwords are never shown, reported or logged, and are marked so that Windows keeps
 them out of the clipboard history (Win+V) and does not sync them to other devices. Other clipboard
 programs are asked to ignore them too, but may not. After 60 seconds they are cleared from the
 clipboard, unless you copied something else in the meantime (`clear_secrets_after`, 0 = never).

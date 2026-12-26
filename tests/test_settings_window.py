@@ -542,3 +542,39 @@ def test_settings_needs_somebody_to_show_it_to(
     assert run("settings", [], dry_run=True).report.counts == {"planned": 1}
     with pytest.raises(CommandError, match="opens a window"):
         run("settings", [])
+
+
+@windows
+def test_choosing_a_menu() -> None:
+    sendto.sendto_dir().mkdir(parents=True)
+    out = on_hidden_desktop("""
+        import tkinter as tk
+        from tkinter import messagebox
+        from menuforge.config import model
+        from menuforge.core import paths
+        from menuforge.shell import control
+        from menuforge.ui.settings import SettingsWindow
+        errors = []
+        messagebox.showerror = lambda title, text, **k: errors.append(text)
+        root = tk.Tk(); root.withdraw()
+        w = SettingsWindow(root, None, None)
+        def shown():
+            config = control.read(None, backend).config
+            return {e.id for _r, e, on in model.refs(config) if on and e.command}
+        short = shown()
+        w._values["token_bytes"].set("12")
+        w.buttons["full"].invoke()
+        assert "with new entries" in w.status.get() and not paths.config_path().exists(), errors
+        assert w.save(), errors
+        full = shown()
+        assert "token-hex" in full and short < full
+        assert control.read(None, backend).config.settings.token_bytes == 12
+        w.buttons["short"].invoke(); assert w.save(), errors
+        assert shown() == short
+        w.buttons["full"].invoke(); assert "new entries" not in w.status.get()
+        assert w.save() and shown() == full and not errors
+        w.window.update()
+        assert w.window.winfo_reqheight() <= 720, w.window.winfo_reqheight()
+        print("checked")
+    """)
+    assert out.strip() == "checked"

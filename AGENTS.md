@@ -88,6 +88,7 @@ src/menuforge/
     shortcuts.py         .lnk files, all or nothing; used by sendto.py and hotkeys.py
     apps.py              other programs' menu commands
     control.py           what the settings window reads and saves (no window code)
+    presets.py           from the short menu to the full one and back, keeping own entries
     share.py             export and import of entries; an imported file is untrusted data
     custom.py            making and changing entries for that window, on a draft of the file
     forget.py            the waiting process that clears a copied secret

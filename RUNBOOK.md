@@ -145,7 +145,7 @@ menuforge shell restore                         # takes back the last explorer-v
 [docs/easy-context-menu.md](docs/easy-context-menu.md) says which blocks to copy to a file you
 already have, and how to have them on This PC.
 
-All of this, and adding entries of your own, can also be done in a window: `menuforge settings`, or
+All of this, choosing the full or the short menu, and adding entries of your own, can also be done in a window: `menuforge settings`, or
 **MenuForge Quick > Settings...**. *Undo last save...* in it goes back completely;
 `menuforge config restore` restores only the files.
 

@@ -91,6 +91,7 @@ class Runner:
     def __init__(self) -> None:
         self.clipboard = MemoryClipboard()
         self.prompter: Any = NullPrompter()
+        self.settings = Settings()
 
     def __call__(
         self,
@@ -104,7 +105,7 @@ class Runner:
         **options: Any,
     ) -> Context:
         cls = registry.get(name)
-        settings = Settings()
+        settings = self.settings
         ctx = Context(
             selection=list(selection),
             cwd=selection[0].parent if selection else Path.cwd(),
